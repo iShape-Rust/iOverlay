@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use i_shape::int::path::{ContourExtension, IntPath};
 use i_shape::int::shape::IntShapes;
+use crate::core::hierarchy::FlatShapeHierarchy;
 
 impl<I: OverlayInt> StringGraph<'_, I> {
     /// Extracts shapes from the graph based on the specified `StringRule`.
@@ -43,6 +44,31 @@ impl<I: OverlayInt> StringGraph<'_, I> {
         string_rule: StringRule,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> IntShapes<I> {
+        let clockwise = options.output_direction == ContourDirection::Clockwise;
+        let (mut shapes, holes) = self.extract_disjoint_contours(string_rule, options);
+
+        shapes.join_unsorted_holes(holes, clockwise);
+
+        shapes
+    }
+
+    /// Extracts flat shapes and the immediate nesting relationships between them.
+    ///
+    /// Each link connects a hole contour to a shape directly contained by that
+    /// hole. Shapes absent from all links are standalone one-node trees.
+    #[inline]
+    pub fn extract_shape_hierarchy(
+        &self,
+        string_rule: StringRule,
+        options: IntOverlayOptions<I::WideUInt>,
+    ) -> FlatShapeHierarchy<I> {
+        let shapes = self.extract_shapes_custom(string_rule, options);
+        let clockwise = options.output_direction == ContourDirection::Clockwise;
+
+        FlatShapeHierarchy::from_shapes(shapes, clockwise, options.preserve_output_collinear)
+    }
+
+    fn extract_disjoint_contours(&self, string_rule: StringRule, options: IntOverlayOptions<I::WideUInt>) -> (IntShapes<I>, Vec<IntPath<I>>) {
         let clockwise = options.output_direction == ContourDirection::Clockwise;
         let mut fills = self.filter(string_rule);
         let mut shapes = Vec::new();
@@ -84,10 +110,9 @@ impl<I: OverlayInt> StringGraph<'_, I> {
             }
         }
 
-        shapes.join_unsorted_holes(holes, clockwise);
-
-        shapes
+        (shapes, holes)
     }
+
 
     #[inline]
     fn get_paths(&self, start_index: usize, clockwise: bool, fills: &mut [u8]) -> IntPath<I> {
