@@ -33,13 +33,10 @@ impl ShapeBinder {
     where
         I: IntNumber + Expiration,
     {
-        let parent_for_child = vec![usize::MAX; hole_segments.len()];
-
         Self::bind_with_resolver(
             shape_count,
             hole_segments,
             segments,
-            parent_for_child,
             Self::resolve_required_parent,
         )
     }
@@ -53,12 +50,10 @@ impl ShapeBinder {
     where
         I: IntNumber + Expiration,
     {
-        let parent_for_child = vec![usize::MAX; child_segments.len()];
         Self::bind_with_resolver(
             shape_count,
             child_segments,
             segments,
-            parent_for_child,
             Self::resolve_optional_parent,
         )
     }
@@ -67,7 +62,6 @@ impl ShapeBinder {
         shape_count: usize,
         child_segments: Vec<IdSegment<I>>,
         segments: Vec<IdSegment<I>>,
-        parent_for_child: Vec<usize>,
         resolve_parent: F,
     ) -> BindSolution
     where
@@ -82,7 +76,6 @@ impl ShapeBinder {
                 shape_count,
                 child_segments,
                 segments,
-                parent_for_child,
                 resolve_parent,
             )
         } else {
@@ -93,7 +86,6 @@ impl ShapeBinder {
                 shape_count,
                 child_segments,
                 segments,
-                parent_for_child,
                 resolve_parent,
             )
         }
@@ -104,7 +96,6 @@ impl ShapeBinder {
         shape_count: usize,
         anchors: Vec<IdSegment<I>>,
         segments: Vec<IdSegment<I>>,
-        mut parent_for_child: Vec<usize>,
         resolve_parent: F,
     ) -> BindSolution
     where
@@ -112,6 +103,7 @@ impl ShapeBinder {
         S: KeyExpCollection<VSegment<I>, I, ContourIndex>,
         F: Fn(ContourIndex, &[usize]) -> ControlFlow<(), usize>,
     {
+        let mut parent_for_child = vec![usize::MAX; anchors.len()];
         let mut children_count_for_parent = vec![0; shape_count];
 
         let mut j = 0;

@@ -175,9 +175,7 @@ mod tests {
     use crate::core::overlay::{ContourDirection, Overlay};
     use crate::core::overlay_rule::OverlayRule;
     use alloc::vec;
-    use i_shape::{int_shape, int_shapes};
-    use i_shape::base::data::{Shape, Shapes};
-    use i_shape::int::shape::{IntShape, IntShapes};
+    use i_shape::int_shape;
 
     #[test]
     fn default_hierarchy_is_empty() {
