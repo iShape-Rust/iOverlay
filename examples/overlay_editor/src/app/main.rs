@@ -1,5 +1,6 @@
 use crate::app::boolean::content::BooleanMessage;
 use crate::app::boolean::content::BooleanState;
+use crate::app::hierarchy::{HierarchyMessage, HierarchyState};
 use crate::app::outline::content::OutlineMessage;
 use crate::app::outline::content::OutlineState;
 use crate::app::string::content::StringMessage;
@@ -24,6 +25,7 @@ pub(super) struct MainState {
     pub(super) stroke: StrokeState,
     pub(super) variable_stroke: VariableStrokeState,
     pub(super) outline: OutlineState,
+    pub(super) hierarchy: HierarchyState,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +35,7 @@ pub(crate) enum MainAction {
     Stroke,
     VariableStroke,
     Outline,
+    Hierarchy,
 }
 
 impl MainAction {
@@ -43,6 +46,7 @@ impl MainAction {
             MainAction::Stroke => "Stroke",
             MainAction::VariableStroke => "Variable Stroke",
             MainAction::Outline => "Outline",
+            MainAction::Hierarchy => "Hierarchy",
         }
     }
 }
@@ -60,6 +64,7 @@ pub(crate) enum AppMessage {
     Stroke(StrokeMessage),
     VariableStroke(VariableStrokeMessage),
     Outline(OutlineMessage),
+    Hierarchy(HierarchyMessage),
     NextTest,
     PrevTest,
 }
@@ -73,6 +78,7 @@ impl EditorApp {
                 MainAction::Stroke,
                 MainAction::VariableStroke,
                 MainAction::Outline,
+                MainAction::Hierarchy,
             ],
             state: MainState {
                 selected_action: MainAction::Boolean,
@@ -81,6 +87,7 @@ impl EditorApp {
                 stroke: StrokeState::new(&mut app_resource.stroke),
                 variable_stroke: VariableStrokeState::new(&mut app_resource.variable_stroke),
                 outline: OutlineState::new(&mut app_resource.outline),
+                hierarchy: HierarchyState::new(&mut app_resource.hierarchy),
             },
             app_resource,
         }
@@ -96,12 +103,14 @@ impl EditorApp {
             AppMessage::Stroke(msg) => self.stroke_update(msg),
             AppMessage::VariableStroke(msg) => self.variable_stroke_update(msg),
             AppMessage::Outline(msg) => self.outline_update(msg),
+            AppMessage::Hierarchy(msg) => self.hierarchy_update(msg),
             AppMessage::NextTest => match self.state.selected_action {
                 MainAction::Boolean => self.boolean_next_test(),
                 MainAction::String => self.string_next_test(),
                 MainAction::Stroke => self.stroke_next_test(),
                 MainAction::VariableStroke => self.variable_stroke_next_test(),
                 MainAction::Outline => self.outline_next_test(),
+                MainAction::Hierarchy => self.hierarchy_move_test(1),
             },
             AppMessage::PrevTest => match self.state.selected_action {
                 MainAction::Boolean => self.boolean_prev_test(),
@@ -109,6 +118,7 @@ impl EditorApp {
                 MainAction::Stroke => self.stroke_prev_test(),
                 MainAction::VariableStroke => self.variable_stroke_prev_test(),
                 MainAction::Outline => self.outline_prev_test(),
+                MainAction::Hierarchy => self.hierarchy_move_test(-1),
             },
         }
     }
@@ -123,6 +133,7 @@ impl EditorApp {
                     MainAction::Stroke => self.stroke_init(),
                     MainAction::VariableStroke => self.variable_stroke_init(),
                     MainAction::Outline => self.outline_init(),
+                    MainAction::Hierarchy => {}
                 }
             }
         }
@@ -156,6 +167,7 @@ impl EditorApp {
             MainAction::Stroke => self.stroke_content(ui),
             MainAction::VariableStroke => self.variable_stroke_content(ui),
             MainAction::Outline => self.outline_content(ui),
+            MainAction::Hierarchy => self.hierarchy_content(ui),
         }
     }
 }
@@ -167,11 +179,11 @@ impl eframe::App for EditorApp {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use eframe::egui::{self, RawInput, Rect, Vec2};
 
-    fn editor() -> EditorApp {
+    pub(in crate::app) fn editor() -> EditorApp {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests");
         let path = |name| root.join(name).to_str().unwrap().to_owned();
         EditorApp::with_resource(AppResource::with_paths(
@@ -180,6 +192,7 @@ mod tests {
             &path("stroke"),
             &path("variable_stroke"),
             &path("outline"),
+            &path("hierarchy"),
         ))
     }
 
@@ -201,13 +214,14 @@ mod tests {
                 assert!(mesh.is_valid());
                 assert!(
                     mesh.vertices.iter().all(|vertex| vertex.pos.is_finite()),
-                    "invalid mesh in {:?}, tests: {}, {}, {}, {}, {}; bad vertices: {:?}",
+                    "invalid mesh in {:?}, tests: {}, {}, {}, {}, {}, {}; bad vertices: {:?}",
                     app.state.selected_action,
                     app.state.boolean.test,
                     app.state.string.test,
                     app.state.stroke.test,
                     app.state.variable_stroke.test,
                     app.state.outline.test,
+                    app.state.hierarchy.test,
                     mesh.vertices
                         .iter()
                         .filter(|v| !v.pos.is_finite())
@@ -232,6 +246,7 @@ mod tests {
                 MainAction::Stroke => app.app_resource.stroke.count,
                 MainAction::VariableStroke => app.app_resource.variable_stroke.count,
                 MainAction::Outline => app.app_resource.outline.count,
+                MainAction::Hierarchy => app.app_resource.hierarchy.count,
             };
             assert!(count > 0);
             for index in 0..count {
@@ -243,8 +258,14 @@ mod tests {
                         AppMessage::VariableStroke(VariableStrokeMessage::TestSelected(index))
                     }
                     MainAction::Outline => AppMessage::Outline(OutlineMessage::TestSelected(index)),
+                    MainAction::Hierarchy => {
+                        AppMessage::Hierarchy(HierarchyMessage::TestSelected(index))
+                    }
                 };
                 app.update(message);
+                if action == MainAction::Hierarchy {
+                    assert_eq!(app.state.hierarchy.test, index);
+                }
                 render(&mut app, &ctx);
             }
         }

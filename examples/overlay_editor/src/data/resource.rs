@@ -1,4 +1,5 @@
 use crate::data::boolean::BooleanResource;
+use crate::data::hierarchy::HierarchyResource;
 use crate::data::outline::OutlineResource;
 use crate::data::string::StringResource;
 use crate::data::stroke::StrokeResource;
@@ -10,6 +11,7 @@ pub struct AppResource {
     pub(crate) stroke: StrokeResource,
     pub(crate) variable_stroke: VariableStrokeResource,
     pub(crate) outline: OutlineResource,
+    pub(crate) hierarchy: HierarchyResource,
 }
 
 impl AppResource {
@@ -20,6 +22,7 @@ impl AppResource {
         stroke: &str,
         variable_stroke: &str,
         outline: &str,
+        hierarchy: &str,
     ) -> Self {
         Self {
             boolean: BooleanResource::with_path(boolean),
@@ -27,6 +30,7 @@ impl AppResource {
             stroke: StrokeResource::with_path(stroke),
             variable_stroke: VariableStrokeResource::with_path(variable_stroke),
             outline: OutlineResource::with_path(outline),
+            hierarchy: HierarchyResource::with_path(hierarchy),
         }
     }
 
@@ -37,6 +41,7 @@ impl AppResource {
         stroke: &String,
         variable_stroke: &String,
         outline: &String,
+        hierarchy: &str,
     ) -> Self {
         Self {
             boolean: BooleanResource::with_content(boolean),
@@ -44,6 +49,7 @@ impl AppResource {
             stroke: StrokeResource::with_content(stroke),
             variable_stroke: VariableStrokeResource::with_content(variable_stroke),
             outline: OutlineResource::with_content(outline),
+            hierarchy: HierarchyResource::with_content(hierarchy),
         }
     }
 }

@@ -17,7 +17,6 @@ impl WebApp {
         }
     }
 
-    /// Keeps the existing five JSON arguments. Await the returned Promise to report startup errors.
     pub async fn start(
         &self,
         boolean_data: String,
@@ -25,6 +24,7 @@ impl WebApp {
         stroke_data: String,
         variable_stroke_data: String,
         outline_data: String,
+        hierarchy_data: Option<String>,
     ) -> Result<(), JsValue> {
         let document = web_sys::window()
             .and_then(|window| window.document())
@@ -53,6 +53,9 @@ impl WebApp {
             &stroke_data,
             &variable_stroke_data,
             &outline_data,
+            hierarchy_data
+                .as_deref()
+                .unwrap_or(include_str!("../../web_tests/hierarchy_tests.json")),
         );
         self.runner
             .start(
