@@ -9,7 +9,7 @@ pub mod overlay {
         fn are_equal(&self, other: &Self) -> bool;
     }
 
-    impl CircleCompare for Vec<IntPoint> {
+    impl CircleCompare for [IntPoint] {
         fn are_equal(&self, other: &Self) -> bool {
             if self.len() != other.len() {
                 return false;
