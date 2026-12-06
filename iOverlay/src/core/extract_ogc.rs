@@ -21,7 +21,8 @@ where
         overlay_rule: OverlayRule,
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> IntShapes<I> {
-        let is_main_dir_cw = self.options.output_direction == ContourDirection::Clockwise;
+        let main_direction = self.options.output_direction;
+        let is_main_dir_cw = main_direction == ContourDirection::Clockwise;
 
         let mut contour_visited = if let Some(mut visited) = buffer.contour_visited.take() {
             let target_len = buffer.visited.len();
@@ -142,9 +143,9 @@ where
                 let contour = buffer.points.as_slice().to_vec();
 
                 let left_bottom = if is_main_dir_cw { contour[1] } else { contour[0] };
-                let v_segment = contour.left_bottom_segment_from(left_bottom);
+                let v_segment = contour.left_bottom_segment_from(left_bottom, main_direction);
 
-                debug_assert!(v_segment == contour.left_bottom_segment());
+                debug_assert!(v_segment == contour.left_bottom_segment(main_direction));
                 let id_data = ContourIndex::new_hole(holes.len());
                 anchors.push(IdSegment::with_segment(id_data, v_segment));
                 holes.push(contour);

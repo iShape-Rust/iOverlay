@@ -1,5 +1,6 @@
 use crate::bind::segment::{ContourIndex, IdSegment, IdSegments};
-use crate::geom::v_segment::{BottomSegment, VSegment};
+use crate::core::overlay::ContourDirection;
+use crate::geom::v_segment::{BottomSegment, VSegment, VerticalOrderData};
 use crate::util::log::Int;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -183,14 +184,14 @@ impl ShapeBinder {
 }
 
 pub(crate) trait JoinHoles<I: IntNumber + Expiration + SortKey> {
-    fn join_unsorted_holes(&mut self, holes: Vec<IntContour<I>>, clockwise: bool);
+    fn join_unsorted_holes(&mut self, holes: Vec<IntContour<I>>, main_direction: ContourDirection);
     fn join_sorted_holes(&mut self, holes: Vec<IntContour<I>>, anchors: Vec<IdSegment<I>>, clockwise: bool);
     fn scan_join(&mut self, holes: Vec<IntPath<I>>, hole_segments: Vec<IdSegment<I>>, clockwise: bool);
 }
 
 impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
     #[inline]
-    fn join_unsorted_holes(&mut self, holes: Vec<IntPath<I>>, clockwise: bool) {
+    fn join_unsorted_holes(&mut self, holes: Vec<IntPath<I>>, main_direction: ContourDirection) {
         if self.is_empty() || holes.is_empty() {
             return;
         }
@@ -207,13 +208,13 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
             .enumerate()
             .map(|(id, path)| IdSegment {
                 contour_index: ContourIndex::new_hole(id),
-                v_segment: path.left_bottom_segment(),
+                v_segment: path.left_bottom_segment(main_direction),
             })
             .collect();
 
         hole_segments.sort_by_a_then_by_angle();
 
-        self.scan_join(holes, hole_segments, clockwise);
+        self.scan_join(holes, hole_segments, main_direction == ContourDirection::Clockwise);
     }
 
     #[inline]
@@ -271,13 +272,13 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
     }
 }
 
-pub(crate) trait LeftBottomSegment<I: IntNumber> {
-    fn left_bottom_segment(&self) -> VSegment<I>;
-    fn left_bottom_segment_from(&self, a: IntPoint<I>) -> VSegment<I>;
+pub(crate) trait LeftBottomSegment<I: IntNumber, D: VerticalOrderData> {
+    fn left_bottom_segment(&self, main_direction: ContourDirection) -> VSegment<I, D>;
+    fn left_bottom_segment_from(&self, a: IntPoint<I>, main_direction: ContourDirection) -> VSegment<I, D>;
 }
 
-impl<I: IntNumber> LeftBottomSegment<I> for IntContour<I> {
-    fn left_bottom_segment(&self) -> VSegment<I> {
+impl<I: IntNumber, D: VerticalOrderData> LeftBottomSegment<I, D> for IntContour<I> {
+    fn left_bottom_segment(&self, main_direction: ContourDirection) -> VSegment<I, D> {
         let mut a = *self.first().unwrap();
         for &p in self.iter().skip(1) {
             if p < a {
@@ -285,12 +286,14 @@ impl<I: IntNumber> LeftBottomSegment<I> for IntContour<I> {
             }
         }
 
-        self.left_bottom_segment_from(a)
+        self.left_bottom_segment_from(a, main_direction)
     }
 
-    fn left_bottom_segment_from(&self, a: IntPoint<I>) -> VSegment<I> {
+    fn left_bottom_segment_from(&self, a: IntPoint<I>, main_direction: ContourDirection) -> VSegment<I, D> {
         let n = self.len();
-        let mut result: Option<VSegment<I>> = None;
+        let forward_data = D::new(true, main_direction);
+        let reverse_data = D::new(false, main_direction);
+        let mut result: Option<VSegment<I, D>> = None;
 
         for (i, &p) in self.iter().enumerate() {
             if p != a {
@@ -299,13 +302,25 @@ impl<I: IntNumber> LeftBottomSegment<I> for IntContour<I> {
 
             // Self-touching contours can visit the left-bottom point several times.
             // Check every incident edge at that point and keep the lowest anchor edge.
-            let b0 = self[(i + 1) % n];
-            let b1 = self[(i + n - 1) % n];
-            result.update_if_under(VSegment { a, b: b0 });
-            result.update_if_under(VSegment { a, b: b1 });
+            let next = self[(i + 1) % n];
+            let prev = self[(i + n - 1) % n];
+            result.update_if_under(VSegment {
+                a,
+                b: next,
+                data: forward_data,
+            });
+            result.update_if_under(VSegment {
+                a,
+                b: prev,
+                data: reverse_data,
+            });
         }
 
-        result.unwrap_or(VSegment { a, b: a })
+        result.unwrap_or(VSegment {
+            a,
+            b: a,
+            data: reverse_data,
+        })
     }
 }
 
@@ -366,7 +381,8 @@ impl<I: IntNumber + SortKey> SortByAngle for [IdSegment<I>] {
 
 #[cfg(test)]
 mod tests {
-    use crate::bind::solver::JoinHoles;
+    use crate::bind::solver::{JoinHoles, LeftBottomSegment};
+    use crate::core::overlay::ContourDirection;
     use crate::geom::v_segment::VSegment;
     use alloc::vec;
     use core::cmp::Ordering;
@@ -401,10 +417,42 @@ mod tests {
             vec![IntPoint::new(2, 3), IntPoint::new(4, 2), IntPoint::new(3, 1)],
         ];
 
-        shapes.join_unsorted_holes(holes, false);
+        shapes.join_unsorted_holes(holes, ContourDirection::CounterClockwise);
 
         assert_eq!(shapes[0].len(), 1);
         assert_eq!(shapes[1].len(), 3);
+    }
+
+    #[test]
+    fn left_bottom_segment_preserves_edge_direction() {
+        let a = IntPoint::new(0, 0);
+        let b = IntPoint::new(4, 0);
+        let c = IntPoint::new(4, 3);
+        let d = IntPoint::new(0, 3);
+        let forward = vec![a, b, c, d];
+        let reverse = vec![a, d, c, b];
+
+        for (main_direction, forward_data) in [
+            (ContourDirection::CounterClockwise, true),
+            (ContourDirection::Clockwise, false),
+        ] {
+            assert_eq!(
+                forward.left_bottom_segment(main_direction),
+                VSegment {
+                    a,
+                    b,
+                    data: forward_data,
+                },
+            );
+            assert_eq!(
+                reverse.left_bottom_segment(main_direction),
+                VSegment {
+                    a,
+                    b,
+                    data: !forward_data,
+                },
+            );
+        }
     }
 
     #[test]
@@ -412,10 +460,12 @@ mod tests {
         let s0 = VSegment {
             a: IntPoint::new(0, -2),
             b: IntPoint::new(10, -2),
+            data: (),
         };
         let s1 = VSegment {
             a: IntPoint::new(2, 3),
             b: IntPoint::new(3, 0),
+            data: (),
         };
         let by_a = s0.a.cmp(&s1.a);
         let long_result = match by_a {

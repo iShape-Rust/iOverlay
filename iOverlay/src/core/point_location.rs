@@ -174,7 +174,12 @@ fn contains_with_scan<I, S>(
                 sum = sum.add(segment.count);
 
                 if segment.x_segment.is_not_vertical() {
-                    scan.insert(segment.x_segment.into(), sum, p.x);
+                    let v_seg = VSegment {
+                        a: segment.x_segment.a,
+                        b: segment.x_segment.b,
+                        data: (),
+                    };
+                    scan.insert(v_seg, sum, p.x);
                 }
             }
 

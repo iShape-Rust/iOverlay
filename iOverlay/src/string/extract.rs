@@ -44,10 +44,9 @@ impl<I: OverlayInt> StringGraph<'_, I> {
         string_rule: StringRule,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> IntShapes<I> {
-        let clockwise = options.output_direction == ContourDirection::Clockwise;
         let (mut shapes, holes) = self.extract_disjoint_contours(string_rule, options);
 
-        shapes.join_unsorted_holes(holes, clockwise);
+        shapes.join_unsorted_holes(holes, options.output_direction);
 
         shapes
     }
@@ -63,9 +62,7 @@ impl<I: OverlayInt> StringGraph<'_, I> {
         options: IntOverlayOptions<I::WideUInt>,
     ) -> FlatShapeHierarchy<I> {
         let shapes = self.extract_shapes_custom(string_rule, options);
-        let clockwise = options.output_direction == ContourDirection::Clockwise;
-
-        FlatShapeHierarchy::from_shapes(shapes, clockwise, options.preserve_output_collinear)
+        FlatShapeHierarchy::from_shapes(shapes, options.output_direction, options.preserve_output_collinear)
     }
 
     fn extract_disjoint_contours(&self, string_rule: StringRule, options: IntOverlayOptions<I::WideUInt>) -> (IntShapes<I>, Vec<IntPath<I>>) {

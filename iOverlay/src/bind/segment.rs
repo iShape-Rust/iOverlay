@@ -52,7 +52,7 @@ impl<I: IntNumber> IdSegment<I> {
     fn new(data: ContourIndex, a: IntPoint<I>, b: IntPoint<I>) -> Self {
         Self {
             contour_index: data,
-            v_segment: VSegment { a, b },
+            v_segment: VSegment { a, b, data: () },
         }
     }
 

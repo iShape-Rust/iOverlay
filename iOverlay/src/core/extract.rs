@@ -99,9 +99,12 @@ where
         overlay_rule: OverlayRule,
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> FlatShapeHierarchy<I> {
-        let clockwise = self.options.output_direction == ContourDirection::Clockwise;
         let shapes = self.extract_shapes_with_collinear(overlay_rule, buffer);
-        FlatShapeHierarchy::from_shapes(shapes, clockwise, self.options.preserve_output_collinear)
+        FlatShapeHierarchy::from_shapes(
+            shapes,
+            self.options.output_direction,
+            self.options.preserve_output_collinear,
+        )
     }
 
     /// Extracts the flat contours from the overlay graph based on the specified overlay rule.
@@ -132,7 +135,8 @@ where
         overlay_rule: OverlayRule,
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> IntShapes<I> {
-        let clockwise = self.options.output_direction == ContourDirection::Clockwise;
+        let main_direction = self.options.output_direction;
+        let clockwise = main_direction == ContourDirection::Clockwise;
 
         let mut shapes = Vec::new();
         let mut holes = Vec::new();
@@ -183,9 +187,9 @@ where
 
             if is_hole {
                 let left_bottom = if clockwise { contour[1] } else { contour[0] };
-                let v_segment = contour.left_bottom_segment_from(left_bottom);
+                let v_segment = contour.left_bottom_segment_from(left_bottom, main_direction);
 
-                debug_assert!(v_segment == contour.left_bottom_segment());
+                debug_assert!(v_segment == contour.left_bottom_segment(main_direction));
                 let id_data = ContourIndex::new_hole(holes.len());
                 anchors.push(IdSegment::with_segment(id_data, v_segment));
                 holes.push(contour);

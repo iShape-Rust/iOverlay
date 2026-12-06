@@ -1,20 +1,47 @@
-use crate::geom::x_segment::XSegment;
 use core::cmp::Ordering;
 use i_float::int::number::int::IntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
 use i_float::int::point::IntPoint;
 use i_float::triangle::Triangle;
 use i_tree::{Expiration, ExpiredKey};
+use crate::core::overlay::ContourDirection;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct VSegment<I: IntNumber> {
-    pub(crate) a: IntPoint<I>,
-    pub(crate) b: IntPoint<I>,
+pub(crate) trait VerticalOrderData: Copy + Eq {
+    fn new(direction: bool, main_direction: ContourDirection) -> Self;
 }
 
-impl<I: IntNumber> VSegment<I> {
+impl VerticalOrderData for () {
     #[inline(always)]
-    fn is_under_segment_order(&self, other: &VSegment<I>) -> Ordering {
+    fn new(_direction: bool, _main_direction: ContourDirection) -> Self {
+        ()
+    }
+}
+
+impl VerticalOrderData for bool {
+    #[inline(always)]
+    fn new(direction: bool, main_direction: ContourDirection) -> Self {
+        // we wish outer contours will be upper then inner
+        match main_direction {
+            ContourDirection::CounterClockwise => {
+                direction
+            }
+            ContourDirection::Clockwise => {
+                !direction
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct VSegment<I: IntNumber, D: VerticalOrderData = ()> {
+    pub(crate) a: IntPoint<I>,
+    pub(crate) b: IntPoint<I>,
+    pub(crate) data: D
+}
+
+impl<I: IntNumber, D: VerticalOrderData> VSegment<I, D> {
+    #[inline(always)]
+    fn is_under_segment_order(&self, other: &Self) -> Ordering {
         match self.a.cmp(&other.a) {
             Ordering::Less => Triangle::clock_order(self.a, other.a, self.b),
             Ordering::Equal => Triangle::clock_order(self.a, other.b, self.b),
@@ -31,7 +58,7 @@ impl<I: IntNumber> VSegment<I> {
     }
 
     #[inline(always)]
-    pub(crate) fn is_under_segment(&self, other: &VSegment<I>) -> bool {
+    pub(crate) fn is_under_segment(&self, other: &Self) -> bool {
         match self.a.cmp(&other.a) {
             Ordering::Less => Triangle::is_clockwise(self.a, other.a, self.b),
             Ordering::Equal => Triangle::is_clockwise(self.a, other.b, self.b),
@@ -50,13 +77,13 @@ impl<I: IntNumber> VSegment<I> {
     }
 }
 
-pub(crate) trait BottomSegment<I: IntNumber> {
-    fn update_if_under(&mut self, segment: VSegment<I>);
+pub(crate) trait BottomSegment<I: IntNumber, D: VerticalOrderData> {
+    fn update_if_under(&mut self, segment: VSegment<I, D>);
 }
 
-impl<I: IntNumber> BottomSegment<I> for Option<VSegment<I>> {
+impl<I: IntNumber, D: VerticalOrderData> BottomSegment<I, D> for Option<VSegment<I, D>> {
     #[inline(always)]
-    fn update_if_under(&mut self, segment: VSegment<I>) {
+    fn update_if_under(&mut self, segment: VSegment<I, D>) {
         if let Some(best) = self {
             if segment.is_under_segment(best) {
                 *best = segment
@@ -67,28 +94,21 @@ impl<I: IntNumber> BottomSegment<I> for Option<VSegment<I>> {
     }
 }
 
-impl<I: IntNumber> From<XSegment<I>> for VSegment<I> {
-    #[inline(always)]
-    fn from(seg: XSegment<I>) -> Self {
-        VSegment { a: seg.a, b: seg.b }
-    }
-}
-
-impl<I: IntNumber> PartialOrd<Self> for VSegment<I> {
+impl<I: IntNumber, D: VerticalOrderData> PartialOrd<Self> for VSegment<I, D> {
     #[inline(always)]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
-impl<I: IntNumber> Ord for VSegment<I> {
+impl<I: IntNumber, D: VerticalOrderData> Ord for VSegment<I, D> {
     #[inline(always)]
     fn cmp(&self, other: &Self) -> Ordering {
         self.is_under_segment_order(other)
     }
 }
 
-impl<I: IntNumber + Expiration> ExpiredKey<I> for VSegment<I> {
+impl<I: IntNumber + Expiration, D: VerticalOrderData> ExpiredKey<I> for VSegment<I, D> {
     #[inline]
     fn expiration(&self) -> I {
         self.b.x
@@ -107,6 +127,7 @@ mod tests {
         let s = VSegment {
             a: IntPoint::new(-10, -10),
             b: IntPoint::new(10, -10),
+            data: (),
         };
         let order = s.is_under_point_order(p);
         assert_eq!(order, Ordering::Less);

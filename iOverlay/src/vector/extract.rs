@@ -312,11 +312,11 @@ fn most_left_bottom_from<I: IntNumber, D>(path: &DataVectorPath<I, D>, a: IntPoi
         // Check every incident edge at that point and keep the lowest anchor edge.
         let b0 = edge.b;
         let b1 = path[(i + n - 1) % n].a;
-        result.update_if_under(VSegment { a, b: b0 });
-        result.update_if_under(VSegment { a, b: b1 });
+        result.update_if_under(VSegment { a, b: b0, data: () });
+        result.update_if_under(VSegment { a, b: b1, data: () });
     }
 
-    result.unwrap_or(VSegment { a, b: a })
+    result.unwrap_or(VSegment { a, b: a, data: () })
 }
 
 #[inline]

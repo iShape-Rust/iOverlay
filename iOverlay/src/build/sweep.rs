@@ -79,7 +79,12 @@ where
             }
 
             if sid.x_segment.is_not_vertical() {
-                scan.insert(sid.x_segment.into(), sum_count, p.x);
+                let v_seg = VSegment {
+                    a: sid.x_segment.a,
+                    b: sid.x_segment.b,
+                    data: (),
+                };
+                scan.insert(v_seg, sum_count, p.x);
             }
         }
 

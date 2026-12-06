@@ -1,5 +1,6 @@
 use crate::bind::segment::{ContourIndex, IdSegment, IdSegments};
 use crate::bind::solver::{LeftBottomSegment, ShapeBinder, SortByAngle};
+use crate::core::overlay::ContourDirection;
 use alloc::vec::Vec;
 use i_float::int::number::int::IntNumber;
 use i_key_sort::sort::key::SortKey;
@@ -47,10 +48,10 @@ where
 {
     pub(crate) fn from_shapes(
         mut shapes: IntShapes<I>,
-        clockwise: bool,
+        main_direction: ContourDirection,
         preserve_output_collinear: bool,
     ) -> Self {
-        let links = Self::bind_links(&shapes, clockwise);
+        let links = Self::bind_links(&shapes, main_direction);
         if !preserve_output_collinear {
             // Extracted contours have non-zero area. Removing collinear
             // vertices preserves that area, so no contour or shape disappears
@@ -70,7 +71,7 @@ where
         Self { shapes, links }
     }
 
-    fn bind_links(shapes: &IntShapes<I>, clockwise: bool) -> Vec<ChildLink> {
+    fn bind_links(shapes: &IntShapes<I>, main_direction: ContourDirection) -> Vec<ChildLink> {
         let shape_count = shapes.len();
         let hole_count = shapes.iter().map(|shape| shape.len().saturating_sub(1)).sum();
         if shape_count == 0 || hole_count == 0 {
@@ -91,7 +92,7 @@ where
             let contour = &shape[0];
             anchors.push(IdSegment::with_segment(
                 ContourIndex::new_hole(shape_index),
-                contour.left_bottom_segment(),
+                contour.left_bottom_segment(main_direction),
             ));
         }
         anchors.sort_by_a_then_by_angle();
@@ -100,6 +101,7 @@ where
         let x_max = anchors[anchors.len() - 1].v_segment.a.x;
         let mut segments = Vec::with_capacity(shapes.points_count() / 2);
         let mut hole_index = 0;
+        let clockwise = main_direction == ContourDirection::Clockwise;
 
         for (shape_index, shape) in shapes.iter().enumerate() {
             shape[0].append_id_segments(
