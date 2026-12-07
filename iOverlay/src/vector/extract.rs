@@ -7,7 +7,7 @@ use crate::core::integer::OverlayInt;
 use crate::core::link::{OverlayLink, OverlayLinkFilter};
 use crate::core::overlay::ContourDirection;
 use crate::core::overlay_rule::OverlayRule;
-use crate::geom::v_segment::{NoOverlap, BottomSegment, VSegment};
+use crate::geom::v_segment::{BottomSegment, NoOverlap, VSegment};
 use crate::segm::segment::SegmentFill;
 use crate::vector::edge::{DataVectorEdge, DataVectorPath, DataVectorShape};
 use crate::vector::simplify::VectorSimplify;
@@ -315,7 +315,10 @@ fn most_left_bottom<I: IntNumber, D>(path: &DataVectorPath<I, D>) -> VSegment<I,
 }
 
 #[inline]
-fn most_left_bottom_from<I: IntNumber, D>(path: &DataVectorPath<I, D>, a: IntPoint<I>) -> VSegment<I, NoOverlap> {
+fn most_left_bottom_from<I: IntNumber, D>(
+    path: &DataVectorPath<I, D>,
+    a: IntPoint<I>,
+) -> VSegment<I, NoOverlap> {
     let n = path.len();
     let mut result: Option<VSegment<I, NoOverlap>> = None;
 

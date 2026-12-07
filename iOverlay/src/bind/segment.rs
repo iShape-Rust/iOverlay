@@ -163,7 +163,7 @@ impl<I: IntNumber, VD: VerticalOrderData, D> IdSegments<I, VD> for DataVectorPat
                 id_data,
                 x_min,
                 x_max,
-                forward_data.rev()
+                forward_data.rev(),
             );
         } else {
             inner(
@@ -172,7 +172,7 @@ impl<I: IntNumber, VD: VerticalOrderData, D> IdSegments<I, VD> for DataVectorPat
                 id_data,
                 x_min,
                 x_max,
-                forward_data
+                forward_data,
             );
         }
     }
