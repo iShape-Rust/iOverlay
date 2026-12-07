@@ -1,6 +1,7 @@
 mod util;
 #[cfg(test)]
 mod tests {
+    use crate::util::overlay::CircleCompare;
     use i_float::int::point::IntPoint;
     use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::hierarchy::ChildLink;
@@ -236,13 +237,18 @@ mod tests {
         let hierarchy =
             Overlay::from_subj(&shapes).overlay_hierarchy(OverlayRule::Subject, FillRule::NonZero);
 
-        let link = hierarchy.links.first().unwrap();
-
-        assert_eq!(hierarchy.shapes.shape_ranges.len(), 4);
+        let flat = &hierarchy.shapes;
+        assert_eq!(flat.shape_ranges.len(), 4);
         assert_eq!(hierarchy.links.len(), 1);
 
-        let result = hierarchy.shapes.to_shapes();
+        let link = hierarchy.links[0];
+        let parent = &flat.shape_ranges[link.parent_shape_index];
+        let child = &flat.shape_ranges[link.child_shape_index];
+        assert!((parent.start + 1..parent.end).contains(&link.parent_contour_index));
 
-        assert_eq!(result.len(), 4);
+        let contour_at = |index: usize| &flat.points[flat.contour_ranges[index].clone()];
+        assert!(contour_at(parent.start).are_equal(&shapes[0][0]));
+        assert!(contour_at(link.parent_contour_index).are_equal(&shapes[0][2]));
+        assert!(contour_at(child.start).are_equal(&inner_shape[0]));
     }
 }
