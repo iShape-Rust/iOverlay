@@ -425,7 +425,7 @@ impl<I: IntNumber + SortKey, D: VerticalOrderData> SortByAngle for [IdSegment<I,
 mod tests {
     use crate::bind::solver::{JoinHoles, LeftBottomSegment};
     use crate::core::overlay::ContourDirection;
-    use crate::geom::v_segment::VSegment;
+    use crate::geom::v_segment::{AllowOverlap, NoOverlap, VSegment};
     use alloc::vec;
     use core::cmp::Ordering;
     use i_float::int::point::IntPoint;
@@ -459,7 +459,7 @@ mod tests {
             vec![IntPoint::new(2, 3), IntPoint::new(4, 2), IntPoint::new(3, 1)],
         ];
 
-        shapes.join_unsorted_holes::<()>(holes, ContourDirection::CounterClockwise);
+        shapes.join_unsorted_holes::<NoOverlap>(holes, ContourDirection::CounterClockwise);
 
         assert_eq!(shapes[0].len(), 1);
         assert_eq!(shapes[1].len(), 3);
@@ -474,9 +474,17 @@ mod tests {
         let forward = vec![a, b, c, d];
         let reverse = vec![a, d, c, b];
 
-        for (main_direction, forward_data) in [
-            (ContourDirection::CounterClockwise, true),
-            (ContourDirection::Clockwise, false),
+        for (main_direction, forward_data, reverse_data) in [
+            (
+                ContourDirection::CounterClockwise,
+                AllowOverlap::Upper,
+                AllowOverlap::Lower,
+            ),
+            (
+                ContourDirection::Clockwise,
+                AllowOverlap::Lower,
+                AllowOverlap::Upper,
+            ),
         ] {
             assert_eq!(
                 forward.left_bottom_segment(main_direction),
@@ -491,7 +499,7 @@ mod tests {
                 VSegment {
                     a,
                     b,
-                    data: !forward_data,
+                    data: reverse_data,
                 },
             );
         }
@@ -502,12 +510,12 @@ mod tests {
         let s0 = VSegment {
             a: IntPoint::new(0, -2),
             b: IntPoint::new(10, -2),
-            data: (),
+            data: NoOverlap,
         };
         let s1 = VSegment {
             a: IntPoint::new(2, 3),
             b: IntPoint::new(3, 0),
-            data: (),
+            data: NoOverlap,
         };
         let by_a = s0.a.cmp(&s1.a);
         let long_result = match by_a {

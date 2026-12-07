@@ -7,7 +7,7 @@ use crate::core::graph::OverlayGraph;
 use crate::core::integer::OverlayInt;
 use crate::core::overlay::ContourDirection;
 use crate::core::overlay_rule::OverlayRule;
-use crate::geom::v_segment::VSegment;
+use crate::geom::v_segment::{NoOverlap, VSegment};
 use alloc::vec;
 use alloc::vec::Vec;
 use i_float::int::point::IntPoint;
@@ -144,7 +144,7 @@ where
                 let contour = buffer.points.as_slice().to_vec();
 
                 let left_bottom = if is_main_dir_cw { contour[1] } else { contour[0] };
-                let v_segment: VSegment<_, ()> =
+                let v_segment: VSegment<_, NoOverlap> =
                     contour.left_bottom_segment_from(left_bottom, main_direction);
 
                 debug_assert!(v_segment == contour.left_bottom_segment(main_direction));

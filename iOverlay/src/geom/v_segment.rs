@@ -20,21 +20,38 @@ pub(crate) trait VerticalOrderData: Copy + Ord + Send + Sync {
     }
 }
 
-impl VerticalOrderData for () {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct NoOverlap;
+
+impl VerticalOrderData for NoOverlap {
     #[inline(always)]
-    fn forward(_main_direction: ContourDirection) -> Self {}
+    fn forward(_main_direction: ContourDirection) -> Self {
+        Self
+    }
 }
 
-impl VerticalOrderData for bool {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum AllowOverlap {
+    Lower,
+    Upper,
+}
+
+impl VerticalOrderData for AllowOverlap {
     #[inline(always)]
     fn forward(main_direction: ContourDirection) -> Self {
         // we wish outer contours will be upper then inner
-        main_direction == ContourDirection::CounterClockwise
+        match main_direction {
+            ContourDirection::Clockwise => Self::Lower,
+            ContourDirection::CounterClockwise => Self::Upper,
+        }
     }
 
     #[inline(always)]
     fn rev(self) -> Self {
-        !self
+        match self {
+            Self::Lower => Self::Upper,
+            Self::Upper => Self::Lower,
+        }
     }
 
     #[inline(always)]
@@ -51,7 +68,7 @@ impl VerticalOrderData for bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct VSegment<I: IntNumber, D: VerticalOrderData = ()> {
+pub(crate) struct VSegment<I: IntNumber, D: VerticalOrderData> {
     pub(crate) a: IntPoint<I>,
     pub(crate) b: IntPoint<I>,
     pub(crate) data: D,
@@ -135,7 +152,7 @@ impl<I: IntNumber + Expiration, D: VerticalOrderData> ExpiredKey<I> for VSegment
 
 #[cfg(test)]
 mod tests {
-    use crate::geom::v_segment::VSegment;
+    use crate::geom::v_segment::{NoOverlap, VSegment};
     use core::cmp::Ordering;
     use i_float::int::point::IntPoint;
 
@@ -145,7 +162,7 @@ mod tests {
         let s = VSegment {
             a: IntPoint::new(-10, -10),
             b: IntPoint::new(10, -10),
-            data: (),
+            data: NoOverlap,
         };
         let order = s.is_under_point_order(p);
         assert_eq!(order, Ordering::Less);

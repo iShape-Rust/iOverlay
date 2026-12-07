@@ -8,7 +8,7 @@ use crate::core::link::OverlayLink;
 use crate::core::link::OverlayLinkFilter;
 use crate::core::nearest_vector::NearestVector;
 use crate::core::overlay::ContourDirection;
-use crate::geom::v_segment::VSegment;
+use crate::geom::v_segment::{NoOverlap, VSegment};
 use crate::i_shape::flat::buffer::FlatContoursBuffer;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -101,7 +101,7 @@ where
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> FlatShapeHierarchy<I> {
         let shapes = self.extract_shapes_with_collinear(overlay_rule, buffer);
-        FlatShapeHierarchy::from_shapes::<()>(
+        FlatShapeHierarchy::from_shapes::<NoOverlap>(
             shapes,
             self.options.output_direction,
             self.options.preserve_output_collinear,
@@ -188,7 +188,7 @@ where
 
             if is_hole {
                 let left_bottom = if clockwise { contour[1] } else { contour[0] };
-                let v_segment: VSegment<_, ()> =
+                let v_segment: VSegment<_, NoOverlap> =
                     contour.left_bottom_segment_from(left_bottom, main_direction);
 
                 debug_assert!(v_segment == contour.left_bottom_segment(main_direction));

@@ -1,7 +1,7 @@
 use crate::bind::segment::{ContourIndex, IdSegment, IdSegments};
 use crate::bind::solver::{LeftBottomSegment, ShapeBinder, SortByAngle};
 use crate::core::overlay::ContourDirection;
-use crate::geom::v_segment::VerticalOrderData;
+use crate::geom::v_segment::{AllowOverlap, VerticalOrderData};
 use alloc::vec::Vec;
 use i_float::int::number::int::IntNumber;
 use i_key_sort::sort::key::SortKey;
@@ -52,7 +52,7 @@ where
         main_direction: ContourDirection,
         preserve_output_collinear: bool,
     ) -> Self {
-        Self::from_shapes::<bool>(shapes, main_direction, preserve_output_collinear)
+        Self::from_shapes::<AllowOverlap>(shapes, main_direction, preserve_output_collinear)
     }
 
     pub(crate) fn from_shapes<D: VerticalOrderData>(

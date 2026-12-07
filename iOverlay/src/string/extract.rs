@@ -3,6 +3,7 @@ use crate::core::hierarchy::FlatShapeHierarchy;
 use crate::core::integer::OverlayInt;
 use crate::core::nearest_vector::NearestVector;
 use crate::core::overlay::{ContourDirection, IntOverlayOptions};
+use crate::geom::v_segment::AllowOverlap;
 use crate::segm::segment::SUBJ_TOP;
 use crate::string::graph::StringGraph;
 use crate::string::rule::StringRule;
@@ -116,7 +117,7 @@ impl<I: OverlayInt> StringGraph<'_, I> {
             }
         }
 
-        shapes.join_unsorted_holes::<bool>(holes, options.output_direction);
+        shapes.join_unsorted_holes::<AllowOverlap>(holes, options.output_direction);
         shapes
     }
 

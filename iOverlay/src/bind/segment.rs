@@ -62,7 +62,7 @@ impl<I: IntNumber, D: VerticalOrderData> IdSegment<I, D> {
     }
 }
 
-pub(crate) trait IdSegments<I: IntNumber, D: VerticalOrderData = ()> {
+pub(crate) trait IdSegments<I: IntNumber, D: VerticalOrderData> {
     fn append_id_segments(
         &self,
         buffer: &mut Vec<IdSegment<I, D>>,
@@ -129,27 +129,28 @@ impl<I: IntNumber, D: VerticalOrderData> IdSegments<I, D> for IntPath<I> {
     }
 }
 
-impl<I: IntNumber, D> IdSegments<I> for DataVectorPath<I, D> {
+impl<I: IntNumber, VD: VerticalOrderData, D> IdSegments<I, VD> for DataVectorPath<I, D> {
     #[inline]
     fn append_id_segments(
         &self,
-        buffer: &mut Vec<IdSegment<I, ()>>,
+        buffer: &mut Vec<IdSegment<I, VD>>,
         id_data: ContourIndex,
         x_min: I,
         x_max: I,
         clockwise: bool,
-        _forward_data: (),
+        forward_data: VD,
     ) {
-        fn inner<I: IntNumber, It: Iterator<Item = (IntPoint<I>, IntPoint<I>)>>(
+        fn inner<I: IntNumber, D: VerticalOrderData, It: Iterator<Item = (IntPoint<I>, IntPoint<I>)>>(
             iter: It,
-            buffer: &mut Vec<IdSegment<I, ()>>,
+            buffer: &mut Vec<IdSegment<I, D>>,
             id_data: ContourIndex,
             x_min: I,
             x_max: I,
+            order_data: D,
         ) {
             for (a, b) in iter {
                 if a.x < b.x && x_min < b.x && a.x <= x_max {
-                    buffer.push(IdSegment::new(id_data, a, b, ()));
+                    buffer.push(IdSegment::new(id_data, a, b, order_data));
                 }
             }
         }
@@ -162,6 +163,7 @@ impl<I: IntNumber, D> IdSegments<I> for DataVectorPath<I, D> {
                 id_data,
                 x_min,
                 x_max,
+                forward_data.rev()
             );
         } else {
             inner(
@@ -170,6 +172,7 @@ impl<I: IntNumber, D> IdSegments<I> for DataVectorPath<I, D> {
                 id_data,
                 x_min,
                 x_max,
+                forward_data
             );
         }
     }
