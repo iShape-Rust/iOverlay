@@ -1,3 +1,14 @@
+## [9.3.0] - 2026-12-07
+
+### Added
+
+- `StringGraph::extract_shape_hierarchy` returns sliced shapes and links each nested shape to the hole that directly contains it.
+- `FlatShapeHierarchy::from_partition` builds the same hierarchy from an existing polygon partition.
+
+### Fixed
+
+- Polygon slicing now removes redundant collinear vertices when `preserve_output_collinear` is disabled.
+
 ## [9.2.1] - 2026-11-27
 
 ### Fixed
