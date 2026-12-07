@@ -22,9 +22,7 @@ pub(crate) trait VerticalOrderData: Copy + Ord + Send + Sync {
 
 impl VerticalOrderData for () {
     #[inline(always)]
-    fn forward(_main_direction: ContourDirection) -> Self {
-        ()
-    }
+    fn forward(_main_direction: ContourDirection) -> Self {}
 }
 
 impl VerticalOrderData for bool {

@@ -262,7 +262,7 @@ where
         let x_min = hole_segments[0].v_segment.a.x;
         let x_max = hole_segments[hole_segments.len() - 1].v_segment.a.x;
         let clockwise = main_direction == ContourDirection::Clockwise;
-        let forward_data = VerticalOrderData::forward(main_direction);
+        let forward_data: () = VerticalOrderData::forward(main_direction);
 
         let capacity = self.iter().fold(0, |s, it| s + it[0].len()) / 2;
         let mut segments = Vec::with_capacity(capacity);

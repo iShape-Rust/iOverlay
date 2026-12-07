@@ -116,7 +116,7 @@ impl<I: OverlayInt> StringGraph<'_, I> {
             }
         }
 
-        shapes.join_unsorted_holes(holes, options.output_direction);
+        shapes.join_unsorted_holes::<bool>(holes, options.output_direction);
         shapes
     }
 

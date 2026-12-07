@@ -26,13 +26,14 @@ pub(crate) struct ShapeBinder;
 
 impl ShapeBinder {
     #[inline]
-    pub(crate) fn bind_required<I>(
+    pub(crate) fn bind_required<I, D>(
         shape_count: usize,
-        hole_segments: Vec<IdSegment<I, ()>>,
-        segments: Vec<IdSegment<I, ()>>,
+        hole_segments: Vec<IdSegment<I, D>>,
+        segments: Vec<IdSegment<I, D>>,
     ) -> BindSolution
     where
         I: IntNumber + Expiration,
+        D: VerticalOrderData,
     {
         Self::bind_with_resolver(
             shape_count,
@@ -187,24 +188,32 @@ impl ShapeBinder {
 }
 
 pub(crate) trait JoinHoles<I: IntNumber + Expiration + SortKey> {
-    fn join_unsorted_holes(&mut self, holes: Vec<IntContour<I>>, main_direction: ContourDirection);
-    fn join_sorted_holes(
+    fn join_unsorted_holes<D: VerticalOrderData>(
         &mut self,
         holes: Vec<IntContour<I>>,
-        anchors: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     );
-    fn scan_join(
+    fn join_sorted_holes<D: VerticalOrderData>(
+        &mut self,
+        holes: Vec<IntContour<I>>,
+        anchors: Vec<IdSegment<I, D>>,
+        main_direction: ContourDirection,
+    );
+    fn scan_join<D: VerticalOrderData>(
         &mut self,
         holes: Vec<IntPath<I>>,
-        hole_segments: Vec<IdSegment<I, ()>>,
+        hole_segments: Vec<IdSegment<I, D>>,
         main_direction: ContourDirection,
     );
 }
 
 impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
     #[inline]
-    fn join_unsorted_holes(&mut self, holes: Vec<IntPath<I>>, main_direction: ContourDirection) {
+    fn join_unsorted_holes<D: VerticalOrderData>(
+        &mut self,
+        holes: Vec<IntPath<I>>,
+        main_direction: ContourDirection,
+    ) {
         if self.is_empty() || holes.is_empty() {
             return;
         }
@@ -227,14 +236,14 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
 
         hole_segments.sort_by_a_then_by_angle();
 
-        self.scan_join(holes, hole_segments, main_direction);
+        self.scan_join::<D>(holes, hole_segments, main_direction);
     }
 
     #[inline]
-    fn join_sorted_holes(
+    fn join_sorted_holes<D: VerticalOrderData>(
         &mut self,
         holes: Vec<IntContour<I>>,
-        anchors: Vec<IdSegment<I, ()>>,
+        anchors: Vec<IdSegment<I, D>>,
         main_direction: ContourDirection,
     ) {
         if self.is_empty() || holes.is_empty() {
@@ -250,19 +259,19 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
 
         let mut anchors = anchors;
         anchors.add_sort_by_angle();
-        self.scan_join(holes, anchors, main_direction);
+        self.scan_join::<D>(holes, anchors, main_direction);
     }
 
-    fn scan_join(
+    fn scan_join<D: VerticalOrderData>(
         &mut self,
         holes: Vec<IntPath<I>>,
-        hole_segments: Vec<IdSegment<I, ()>>,
+        hole_segments: Vec<IdSegment<I, D>>,
         main_direction: ContourDirection,
     ) {
         let x_min = hole_segments[0].v_segment.a.x;
         let x_max = hole_segments[hole_segments.len() - 1].v_segment.a.x;
         let clockwise = main_direction == ContourDirection::Clockwise;
-        let forward_data = VerticalOrderData::forward(main_direction);
+        let forward_data = D::forward(main_direction);
 
         let capacity = self.iter().fold(0, |s, it| s + it[0].len()) / 2;
         let mut segments = Vec::with_capacity(capacity);
@@ -358,7 +367,7 @@ impl<I: IntNumber, D: VerticalOrderData> LeftBottomSegment<I, D> for IntContour<
 }
 
 #[inline]
-fn is_sorted<I: IntNumber>(segments: &[IdSegment<I, ()>]) -> bool {
+fn is_sorted<I: IntNumber, D: VerticalOrderData>(segments: &[IdSegment<I, D>]) -> bool {
     segments
         .windows(2)
         .all(|slice| slice[0].v_segment.a <= slice[1].v_segment.a)
@@ -450,7 +459,7 @@ mod tests {
             vec![IntPoint::new(2, 3), IntPoint::new(4, 2), IntPoint::new(3, 1)],
         ];
 
-        shapes.join_unsorted_holes(holes, ContourDirection::CounterClockwise);
+        shapes.join_unsorted_holes::<()>(holes, ContourDirection::CounterClockwise);
 
         assert_eq!(shapes[0].len(), 1);
         assert_eq!(shapes[1].len(), 3);

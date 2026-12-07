@@ -8,6 +8,7 @@ use crate::core::link::OverlayLink;
 use crate::core::link::OverlayLinkFilter;
 use crate::core::nearest_vector::NearestVector;
 use crate::core::overlay::ContourDirection;
+use crate::geom::v_segment::VSegment;
 use crate::i_shape::flat::buffer::FlatContoursBuffer;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -187,7 +188,8 @@ where
 
             if is_hole {
                 let left_bottom = if clockwise { contour[1] } else { contour[0] };
-                let v_segment = contour.left_bottom_segment_from(left_bottom, main_direction);
+                let v_segment: VSegment<_, ()> =
+                    contour.left_bottom_segment_from(left_bottom, main_direction);
 
                 debug_assert!(v_segment == contour.left_bottom_segment(main_direction));
                 let id_data = ContourIndex::new_hole(holes.len());
