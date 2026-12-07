@@ -28,8 +28,8 @@ impl ShapeBinder {
     #[inline]
     pub(crate) fn bind_required<I>(
         shape_count: usize,
-        hole_segments: Vec<IdSegment<I>>,
-        segments: Vec<IdSegment<I>>,
+        hole_segments: Vec<IdSegment<I, ()>>,
+        segments: Vec<IdSegment<I, ()>>,
     ) -> BindSolution
     where
         I: IntNumber + Expiration,
@@ -191,13 +191,13 @@ pub(crate) trait JoinHoles<I: IntNumber + Expiration + SortKey> {
     fn join_sorted_holes(
         &mut self,
         holes: Vec<IntContour<I>>,
-        anchors: Vec<IdSegment<I>>,
+        anchors: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     );
     fn scan_join(
         &mut self,
         holes: Vec<IntPath<I>>,
-        hole_segments: Vec<IdSegment<I>>,
+        hole_segments: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     );
 }
@@ -234,7 +234,7 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
     fn join_sorted_holes(
         &mut self,
         holes: Vec<IntContour<I>>,
-        anchors: Vec<IdSegment<I>>,
+        anchors: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     ) {
         if self.is_empty() || holes.is_empty() {
@@ -256,7 +256,7 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
     fn scan_join(
         &mut self,
         holes: Vec<IntPath<I>>,
-        hole_segments: Vec<IdSegment<I>>,
+        hole_segments: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     ) {
         let x_min = hole_segments[0].v_segment.a.x;
@@ -358,7 +358,7 @@ impl<I: IntNumber, D: VerticalOrderData> LeftBottomSegment<I, D> for IntContour<
 }
 
 #[inline]
-fn is_sorted<I: IntNumber>(segments: &[IdSegment<I>]) -> bool {
+fn is_sorted<I: IntNumber>(segments: &[IdSegment<I, ()>]) -> bool {
     segments
         .windows(2)
         .all(|slice| slice[0].v_segment.a <= slice[1].v_segment.a)

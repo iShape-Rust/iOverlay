@@ -42,7 +42,7 @@ impl ContourIndex {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct IdSegment<I: IntNumber, D: VerticalOrderData = ()> {
+pub(crate) struct IdSegment<I: IntNumber, D: VerticalOrderData> {
     pub(crate) contour_index: ContourIndex,
     pub(crate) v_segment: VSegment<I, D>,
 }
@@ -133,7 +133,7 @@ impl<I: IntNumber, D> IdSegments<I> for DataVectorPath<I, D> {
     #[inline]
     fn append_id_segments(
         &self,
-        buffer: &mut Vec<IdSegment<I>>,
+        buffer: &mut Vec<IdSegment<I, ()>>,
         id_data: ContourIndex,
         x_min: I,
         x_max: I,
@@ -142,7 +142,7 @@ impl<I: IntNumber, D> IdSegments<I> for DataVectorPath<I, D> {
     ) {
         fn inner<I: IntNumber, It: Iterator<Item = (IntPoint<I>, IntPoint<I>)>>(
             iter: It,
-            buffer: &mut Vec<IdSegment<I>>,
+            buffer: &mut Vec<IdSegment<I, ()>>,
             id_data: ContourIndex,
             x_min: I,
             x_max: I,

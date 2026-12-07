@@ -215,13 +215,13 @@ where
     fn join_sorted_holes(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        anchors: Vec<IdSegment<I>>,
+        anchors: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     );
     fn scan_join(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        hole_segments: Vec<IdSegment<I>>,
+        hole_segments: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     );
 }
@@ -234,7 +234,7 @@ where
     fn join_sorted_holes(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        anchors: Vec<IdSegment<I>>,
+        anchors: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     ) {
         if self.is_empty() || holes.is_empty() {
@@ -256,7 +256,7 @@ where
     fn scan_join(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        hole_segments: Vec<IdSegment<I>>,
+        hole_segments: Vec<IdSegment<I, ()>>,
         main_direction: ContourDirection,
     ) {
         let x_min = hole_segments[0].v_segment.a.x;
@@ -337,7 +337,7 @@ fn most_left_bottom_from<I: IntNumber, D>(path: &DataVectorPath<I, D>, a: IntPoi
 }
 
 #[inline]
-fn is_sorted<I: IntNumber>(segments: &[IdSegment<I>]) -> bool {
+fn is_sorted<I: IntNumber>(segments: &[IdSegment<I, ()>]) -> bool {
     segments
         .windows(2)
         .all(|slice| slice[0].v_segment.a <= slice[1].v_segment.a)

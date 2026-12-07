@@ -6,7 +6,7 @@ use i_float::int::point::IntPoint;
 use i_float::triangle::Triangle;
 use i_tree::{Expiration, ExpiredKey};
 
-pub(crate) trait VerticalOrderData: Copy + Ord {
+pub(crate) trait VerticalOrderData: Copy + Ord + Send + Sync {
     fn forward(main_direction: ContourDirection) -> Self;
 
     #[inline(always)]
