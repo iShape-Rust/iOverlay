@@ -5,11 +5,13 @@ use crate::draw::shape::ShapeWidget;
 use crate::geom::camera::Camera;
 use crate::sheet::{state::SheetState, widget::SheetWidget};
 use eframe::egui;
-use i_triangle::i_overlay::core::{
-    fill_rule::FillRule, hierarchy::ChildLink, overlay::Overlay, overlay_rule::OverlayRule,
+use i_overlay::core::{
+    fill_rule::FillRule,
+    hierarchy::{ChildLink, FlatShapeHierarchy},
+    overlay::ContourDirection,
 };
-use i_triangle::i_overlay::i_float::int::{point::IntPoint, rect::IntRect};
-use i_triangle::i_overlay::i_shape::int::{path::IntPath, shape::IntShapes};
+use i_overlay::i_float::int::{point::IntPoint, rect::IntRect};
+use i_overlay::i_shape::int::{path::IntPath, shape::IntShapes};
 use std::ops::Range;
 
 pub(super) struct HierarchyState {
@@ -115,13 +117,17 @@ impl HierarchyState {
             return;
         };
 
-        let paths: Vec<IntPath<i32>> = fixture
+        let shapes: IntShapes<i32> = fixture
             .into_iter()
-            .flatten()
-            .map(|contour| contour.into_iter().map(IntPoint::from).collect())
+            .map(|shape| {
+                shape
+                    .into_iter()
+                    .map(|contour| contour.into_iter().map(IntPoint::from).collect())
+                    .collect()
+            })
             .collect();
         let hierarchy =
-            Overlay::from_subj(&paths).overlay_hierarchy(OverlayRule::Subject, FillRule::NonZero);
+            FlatShapeHierarchy::from_partition(shapes, ContourDirection::CounterClockwise, true);
 
         self.test = test;
         self.shapes = hierarchy.shapes.to_shapes();
@@ -206,6 +212,27 @@ mod tests {
             },
             |ui| app.view(ui),
         )
+    }
+
+    #[test]
+    fn coincident_contours_keep_all_four_cutouts() {
+        let mut app = editor();
+        app.hierarchy_update(HierarchyMessage::TestSelected(3));
+
+        let state = &app.state.hierarchy;
+        assert_eq!(state.test, 3);
+        assert_eq!(
+            state.shapes.iter().map(Vec::len).collect::<Vec<_>>(),
+            [5, 1, 1, 1, 1],
+        );
+        let expected: Vec<_> = (1..=4)
+            .map(|index| ChildLink {
+                parent_shape_index: 0,
+                parent_contour_index: index,
+                child_shape_index: index,
+            })
+            .collect();
+        assert_eq!(state.links, expected);
     }
 
     #[test]

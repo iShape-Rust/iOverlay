@@ -43,13 +43,14 @@ impl ShapeBinder {
     }
 
     #[inline]
-    pub(crate) fn bind_optional<I>(
+    pub(crate) fn bind_optional<I, D>(
         shape_count: usize,
-        child_segments: Vec<IdSegment<I>>,
-        segments: Vec<IdSegment<I>>,
+        child_segments: Vec<IdSegment<I, D>>,
+        segments: Vec<IdSegment<I, D>>,
     ) -> BindSolution
     where
         I: IntNumber + Expiration,
+        D: VerticalOrderData,
     {
         Self::bind_with_resolver(
             shape_count,
@@ -59,20 +60,21 @@ impl ShapeBinder {
         )
     }
 
-    fn bind_with_resolver<I, F>(
+    fn bind_with_resolver<I, D, F>(
         shape_count: usize,
-        child_segments: Vec<IdSegment<I>>,
-        segments: Vec<IdSegment<I>>,
+        child_segments: Vec<IdSegment<I, D>>,
+        segments: Vec<IdSegment<I, D>>,
         resolve_parent: F,
     ) -> BindSolution
     where
         I: IntNumber + Expiration,
+        D: VerticalOrderData,
         F: Fn(ContourIndex, &[usize]) -> ControlFlow<(), usize>,
     {
         if shape_count < 32 {
             let capacity = segments.len().log2_sqrt().max(4) * 2;
             let list = KeyExpList::new(capacity);
-            Self::private_solve::<I, KeyExpList<VSegment<I>, I, ContourIndex>, F>(
+            Self::private_solve::<I, D, KeyExpList<VSegment<I, D>, I, ContourIndex>, F>(
                 list,
                 shape_count,
                 child_segments,
@@ -82,7 +84,7 @@ impl ShapeBinder {
         } else {
             let capacity = segments.len().log2_sqrt().max(8);
             let list = KeyExpTree::new(capacity);
-            Self::private_solve::<I, KeyExpTree<VSegment<I>, I, ContourIndex>, F>(
+            Self::private_solve::<I, D, KeyExpTree<VSegment<I, D>, I, ContourIndex>, F>(
                 list,
                 shape_count,
                 child_segments,
@@ -92,16 +94,17 @@ impl ShapeBinder {
         }
     }
 
-    fn private_solve<I, S, F>(
+    fn private_solve<I, D, S, F>(
         mut scan_list: S,
         shape_count: usize,
-        anchors: Vec<IdSegment<I>>,
-        segments: Vec<IdSegment<I>>,
+        anchors: Vec<IdSegment<I, D>>,
+        segments: Vec<IdSegment<I, D>>,
         resolve_parent: F,
     ) -> BindSolution
     where
         I: IntNumber + Expiration,
-        S: KeyExpCollection<VSegment<I>, I, ContourIndex>,
+        D: VerticalOrderData,
+        S: KeyExpCollection<VSegment<I, D>, I, ContourIndex>,
         F: Fn(ContourIndex, &[usize]) -> ControlFlow<(), usize>,
     {
         let mut parent_for_child = vec![usize::MAX; anchors.len()];
@@ -185,8 +188,18 @@ impl ShapeBinder {
 
 pub(crate) trait JoinHoles<I: IntNumber + Expiration + SortKey> {
     fn join_unsorted_holes(&mut self, holes: Vec<IntContour<I>>, main_direction: ContourDirection);
-    fn join_sorted_holes(&mut self, holes: Vec<IntContour<I>>, anchors: Vec<IdSegment<I>>, clockwise: bool);
-    fn scan_join(&mut self, holes: Vec<IntPath<I>>, hole_segments: Vec<IdSegment<I>>, clockwise: bool);
+    fn join_sorted_holes(
+        &mut self,
+        holes: Vec<IntContour<I>>,
+        anchors: Vec<IdSegment<I>>,
+        main_direction: ContourDirection,
+    );
+    fn scan_join(
+        &mut self,
+        holes: Vec<IntPath<I>>,
+        hole_segments: Vec<IdSegment<I>>,
+        main_direction: ContourDirection,
+    );
 }
 
 impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
@@ -214,11 +227,16 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
 
         hole_segments.sort_by_a_then_by_angle();
 
-        self.scan_join(holes, hole_segments, main_direction == ContourDirection::Clockwise);
+        self.scan_join(holes, hole_segments, main_direction);
     }
 
     #[inline]
-    fn join_sorted_holes(&mut self, holes: Vec<IntContour<I>>, anchors: Vec<IdSegment<I>>, clockwise: bool) {
+    fn join_sorted_holes(
+        &mut self,
+        holes: Vec<IntContour<I>>,
+        anchors: Vec<IdSegment<I>>,
+        main_direction: ContourDirection,
+    ) {
         if self.is_empty() || holes.is_empty() {
             return;
         }
@@ -232,12 +250,19 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
 
         let mut anchors = anchors;
         anchors.add_sort_by_angle();
-        self.scan_join(holes, anchors, clockwise);
+        self.scan_join(holes, anchors, main_direction);
     }
 
-    fn scan_join(&mut self, holes: Vec<IntPath<I>>, hole_segments: Vec<IdSegment<I>>, clockwise: bool) {
+    fn scan_join(
+        &mut self,
+        holes: Vec<IntPath<I>>,
+        hole_segments: Vec<IdSegment<I>>,
+        main_direction: ContourDirection,
+    ) {
         let x_min = hole_segments[0].v_segment.a.x;
         let x_max = hole_segments[hole_segments.len() - 1].v_segment.a.x;
+        let clockwise = main_direction == ContourDirection::Clockwise;
+        let forward_data = VerticalOrderData::forward(main_direction);
 
         let capacity = self.iter().fold(0, |s, it| s + it[0].len()) / 2;
         let mut segments = Vec::with_capacity(capacity);
@@ -249,12 +274,20 @@ impl<I: IntNumber + Expiration + SortKey> JoinHoles<I> for Vec<IntShape<I>> {
                     x_min,
                     x_max,
                     clockwise,
+                    forward_data,
                 );
             }
         }
 
         for (i, hole) in holes.iter().enumerate() {
-            hole.append_id_segments(&mut segments, ContourIndex::new_hole(i), x_min, x_max, clockwise);
+            hole.append_id_segments(
+                &mut segments,
+                ContourIndex::new_hole(i),
+                x_min,
+                x_max,
+                clockwise,
+                forward_data,
+            );
         }
 
         segments.sort_by_a_then_by_angle();
@@ -291,8 +324,8 @@ impl<I: IntNumber, D: VerticalOrderData> LeftBottomSegment<I, D> for IntContour<
 
     fn left_bottom_segment_from(&self, a: IntPoint<I>, main_direction: ContourDirection) -> VSegment<I, D> {
         let n = self.len();
-        let forward_data = D::new(true, main_direction);
-        let reverse_data = D::new(false, main_direction);
+        let forward_data = D::forward(main_direction);
+        let reverse_data = forward_data.rev();
         let mut result: Option<VSegment<I, D>> = None;
 
         for (i, &p) in self.iter().enumerate() {
@@ -331,7 +364,7 @@ fn is_sorted<I: IntNumber>(segments: &[IdSegment<I>]) -> bool {
         .all(|slice| slice[0].v_segment.a <= slice[1].v_segment.a)
 }
 
-impl<I: IntNumber> IdSegment<I> {
+impl<I: IntNumber, D: VerticalOrderData> IdSegment<I, D> {
     #[inline]
     fn cmp_by_a_then_by_angle(&self, other: &Self) -> Ordering {
         self.v_segment
@@ -346,7 +379,7 @@ pub(crate) trait SortByAngle {
     fn add_sort_by_angle(&mut self);
 }
 
-impl<I: IntNumber + SortKey> SortByAngle for [IdSegment<I>] {
+impl<I: IntNumber + SortKey, D: VerticalOrderData> SortByAngle for [IdSegment<I, D>] {
     #[inline]
     fn sort_by_a_then_by_angle(&mut self) {
         self.sort_by_two_keys_then_by(

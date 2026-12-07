@@ -100,7 +100,7 @@ where
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> FlatShapeHierarchy<I> {
         let shapes = self.extract_shapes_with_collinear(overlay_rule, buffer);
-        FlatShapeHierarchy::from_shapes(
+        FlatShapeHierarchy::from_shapes::<()>(
             shapes,
             self.options.output_direction,
             self.options.preserve_output_collinear,
@@ -198,7 +198,7 @@ where
             }
         }
 
-        shapes.join_sorted_holes(holes, anchors, clockwise);
+        shapes.join_sorted_holes(holes, anchors, main_direction);
 
         shapes
     }

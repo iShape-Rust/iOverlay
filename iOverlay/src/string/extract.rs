@@ -1,4 +1,5 @@
 use crate::bind::solver::JoinHoles;
+use crate::core::hierarchy::FlatShapeHierarchy;
 use crate::core::integer::OverlayInt;
 use crate::core::nearest_vector::NearestVector;
 use crate::core::overlay::{ContourDirection, IntOverlayOptions};
@@ -10,7 +11,6 @@ use alloc::vec;
 use alloc::vec::Vec;
 use i_shape::int::path::{ContourExtension, IntPath};
 use i_shape::int::shape::IntShapes;
-use crate::core::hierarchy::FlatShapeHierarchy;
 
 impl<I: OverlayInt> StringGraph<'_, I> {
     /// Extracts shapes from the graph based on the specified `StringRule`.
@@ -62,10 +62,18 @@ impl<I: OverlayInt> StringGraph<'_, I> {
         options: IntOverlayOptions<I::WideUInt>,
     ) -> FlatShapeHierarchy<I> {
         let shapes = self.extract_shapes_custom(string_rule, options);
-        FlatShapeHierarchy::from_shapes(shapes, options.output_direction, options.preserve_output_collinear)
+        FlatShapeHierarchy::from_partition(
+            shapes,
+            options.output_direction,
+            options.preserve_output_collinear,
+        )
     }
 
-    fn extract_disjoint_contours(&self, string_rule: StringRule, options: IntOverlayOptions<I::WideUInt>) -> (IntShapes<I>, Vec<IntPath<I>>) {
+    fn extract_disjoint_contours(
+        &self,
+        string_rule: StringRule,
+        options: IntOverlayOptions<I::WideUInt>,
+    ) -> (IntShapes<I>, Vec<IntPath<I>>) {
         let clockwise = options.output_direction == ContourDirection::Clockwise;
         let mut fills = self.filter(string_rule);
         let mut shapes = Vec::new();
@@ -109,7 +117,6 @@ impl<I: OverlayInt> StringGraph<'_, I> {
 
         (shapes, holes)
     }
-
 
     #[inline]
     fn get_paths(&self, start_index: usize, clockwise: bool, fills: &mut [u8]) -> IntPath<I> {
@@ -256,10 +263,13 @@ impl<I: OverlayInt> StringGraph<'_, I> {
 #[cfg(test)]
 mod tests {
     use crate::core::fill_rule::FillRule;
+    use crate::core::overlay::{ContourDirection, IntOverlayOptions};
     use crate::string::overlay::StringOverlay;
     use crate::string::rule::StringRule;
     use alloc::vec;
     use i_float::int::point::IntPoint;
+    use i_float::int_pnt;
+    use i_shape::{int_path, int_shape};
 
     #[test]
     fn test_0() {
@@ -284,6 +294,150 @@ mod tests {
         let r = graph.extract_shapes_custom(StringRule::Slice, Default::default());
 
         assert_eq!(r.len(), 2);
+    }
+
+    #[test]
+    fn test_1() {
+        let paths = int_shape![[[0, 0], [4, 0], [4, 4], [0, 4]]];
+
+        let window = int_path![[1, 1], [1, 3], [3, 3], [3, 1]];
+        let middle_line = [int_pnt![1, 2], int_pnt![3, 2]];
+
+        let mut overlay = StringOverlay::from_shape(&paths);
+        overlay.add_string_contour(&window);
+        overlay.add_string_line(middle_line);
+
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+        let shapes = graph.extract_shapes_custom(StringRule::Slice, Default::default());
+        assert_eq!(shapes.len(), 3);
+
+        let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, Default::default());
+        assert_eq!(hierarchy.links.len(), 2);
+        assert_eq!(hierarchy.links[0].parent_shape_index, 0);
+        assert_eq!(hierarchy.links[0].parent_contour_index, 1);
+        assert_eq!(hierarchy.links[0].child_shape_index, 1);
+
+        assert_eq!(hierarchy.links[1].parent_shape_index, 0);
+        assert_eq!(hierarchy.links[1].parent_contour_index, 1);
+        assert_eq!(hierarchy.links[1].child_shape_index, 2);
+    }
+
+    #[test]
+    fn test_2() {
+        let paths = int_shape![[[0, 0], [8, 0], [8, 8], [0, 8]]];
+
+        let first_window = int_path![[1, 1], [3, 1], [3, 3], [1, 3]];
+        let second_window = int_path![[3, 3], [5, 3], [5, 5], [3, 5]];
+
+        let mut overlay = StringOverlay::from_shape(&paths);
+        overlay.add_string_contour(&first_window);
+        overlay.add_string_contour(&second_window);
+
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+        for output_direction in [ContourDirection::CounterClockwise, ContourDirection::Clockwise] {
+            let options = IntOverlayOptions {
+                output_direction,
+                ..Default::default()
+            };
+            let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, options);
+            assert_eq!(hierarchy.shapes.shape_ranges, [0..3, 3..4, 4..5]);
+            assert_eq!(hierarchy.links.len(), 2);
+            assert_eq!(hierarchy.links[0].parent_shape_index, 0);
+            assert_eq!(hierarchy.links[0].parent_contour_index, 1);
+            assert_eq!(hierarchy.links[0].child_shape_index, 2);
+
+            assert_eq!(hierarchy.links[1].parent_shape_index, 0);
+            assert_eq!(hierarchy.links[1].parent_contour_index, 2);
+            assert_eq!(hierarchy.links[1].child_shape_index, 1);
+        }
+    }
+
+    #[test]
+    fn test_3() {
+        let paths = int_shape![[[0, 0], [8, 0], [8, 8], [0, 8]]];
+
+        let outer_window = int_path![[0, 0], [2, 6], [6, 2]];
+        let inner_window = int_path![[0, 0], [3, 4], [4, 3]];
+
+        let mut overlay = StringOverlay::from_shape(&paths);
+        overlay.add_string_contour(&outer_window);
+        overlay.add_string_contour(&inner_window);
+
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+        for output_direction in [ContourDirection::CounterClockwise, ContourDirection::Clockwise] {
+            let options = IntOverlayOptions {
+                output_direction,
+                ..Default::default()
+            };
+            let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, options);
+            assert_eq!(hierarchy.shapes.shape_ranges, [0..2, 2..4, 4..5]);
+            assert_eq!(hierarchy.links.len(), 2);
+            assert_eq!(hierarchy.links[0].parent_shape_index, 0);
+            assert_eq!(hierarchy.links[0].parent_contour_index, 1);
+            assert_eq!(hierarchy.links[0].child_shape_index, 1);
+
+            assert_eq!(hierarchy.links[1].parent_shape_index, 1);
+            assert_eq!(hierarchy.links[1].parent_contour_index, 3);
+            assert_eq!(hierarchy.links[1].child_shape_index, 2);
+        }
+    }
+
+    #[test]
+    fn test_4() {
+        let paths = int_shape![[[0, 0], [8, 0], [8, 8], [0, 8]]];
+
+        let window = int_path![[1, 4], [4, 7], [7, 4], [4, 1]];
+        let middle_line = [int_pnt![2, 3], int_pnt![6, 3]];
+
+        let mut overlay = StringOverlay::from_shape(&paths);
+        overlay.add_string_contour(&window);
+        overlay.add_string_line(middle_line);
+
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+        for preserve_output_collinear in [false, true] {
+            let options = IntOverlayOptions {
+                preserve_output_collinear,
+                ..Default::default()
+            };
+            let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, options);
+            assert_eq!(hierarchy.shapes.shape_ranges, [0..2, 2..3, 3..4]);
+            assert_eq!(hierarchy.links.len(), 2);
+            assert_eq!(hierarchy.links[0].parent_shape_index, 0);
+            assert_eq!(hierarchy.links[0].parent_contour_index, 1);
+            assert_eq!(hierarchy.links[0].child_shape_index, 1);
+
+            assert_eq!(hierarchy.links[1].parent_shape_index, 0);
+            assert_eq!(hierarchy.links[1].parent_contour_index, 1);
+            assert_eq!(hierarchy.links[1].child_shape_index, 2);
+
+            let hole = &hierarchy.shapes.contour_ranges[1];
+            assert_eq!(hole.len(), if preserve_output_collinear { 6 } else { 4 });
+        }
+    }
+
+    #[test]
+    fn test_5() {
+        let paths = int_shape![[[0, 0], [8, 0], [8, 8], [0, 8]]];
+
+        let boundary_cut = int_path![[0, 4], [4, 7], [8, 4], [4, 1]];
+        let window = int_path![[1, 6], [2, 6], [2, 7], [1, 7]];
+
+        let mut overlay = StringOverlay::from_shape(&paths);
+        overlay.add_string_contour(&boundary_cut);
+        overlay.add_string_contour(&window);
+
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+        let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, Default::default());
+        assert_eq!(hierarchy.shapes.shape_ranges, [0..1, 1..3, 3..4, 4..5]);
+        assert_eq!(hierarchy.links.len(), 1);
+        assert_eq!(hierarchy.links[0].parent_shape_index, 1);
+        assert_eq!(hierarchy.links[0].parent_contour_index, 2);
+        assert_eq!(hierarchy.links[0].child_shape_index, 3);
     }
 
     #[test]

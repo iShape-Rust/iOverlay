@@ -151,7 +151,7 @@ where
                 holes.push(contour);
             }
 
-            shapes.join_sorted_holes(holes, anchors, is_main_dir_cw);
+            shapes.join_sorted_holes(holes, anchors, main_direction);
         }
 
         buffer.contour_visited = Some(contour_visited);

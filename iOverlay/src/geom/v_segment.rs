@@ -1,33 +1,53 @@
+use crate::core::overlay::ContourDirection;
 use core::cmp::Ordering;
 use i_float::int::number::int::IntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
 use i_float::int::point::IntPoint;
 use i_float::triangle::Triangle;
 use i_tree::{Expiration, ExpiredKey};
-use crate::core::overlay::ContourDirection;
 
-pub(crate) trait VerticalOrderData: Copy + Eq {
-    fn new(direction: bool, main_direction: ContourDirection) -> Self;
+pub(crate) trait VerticalOrderData: Copy + Ord {
+    fn forward(main_direction: ContourDirection) -> Self;
+
+    #[inline(always)]
+    fn rev(self) -> Self {
+        self
+    }
+
+    #[inline(always)]
+    fn cmp_segments<I: IntNumber>(segment: &VSegment<I, Self>, other: &VSegment<I, Self>) -> Ordering {
+        segment.is_under_segment_order(other)
+    }
 }
 
 impl VerticalOrderData for () {
     #[inline(always)]
-    fn new(_direction: bool, _main_direction: ContourDirection) -> Self {
+    fn forward(_main_direction: ContourDirection) -> Self {
         ()
     }
 }
 
 impl VerticalOrderData for bool {
     #[inline(always)]
-    fn new(direction: bool, main_direction: ContourDirection) -> Self {
+    fn forward(main_direction: ContourDirection) -> Self {
         // we wish outer contours will be upper then inner
-        match main_direction {
-            ContourDirection::CounterClockwise => {
-                direction
-            }
-            ContourDirection::Clockwise => {
-                !direction
-            }
+        main_direction == ContourDirection::CounterClockwise
+    }
+
+    #[inline(always)]
+    fn rev(self) -> Self {
+        !self
+    }
+
+    #[inline(always)]
+    fn cmp_segments<I: IntNumber>(segment: &VSegment<I, Self>, other: &VSegment<I, Self>) -> Ordering {
+        let order = segment.is_under_segment_order(other);
+        if order == Ordering::Equal && segment.a.x.max(other.a.x) < segment.b.x.min(other.b.x) {
+            segment
+                .cmp_by_angle(other)
+                .then_with(|| segment.data.cmp(&other.data))
+        } else {
+            order
         }
     }
 }
@@ -36,7 +56,7 @@ impl VerticalOrderData for bool {
 pub(crate) struct VSegment<I: IntNumber, D: VerticalOrderData = ()> {
     pub(crate) a: IntPoint<I>,
     pub(crate) b: IntPoint<I>,
-    pub(crate) data: D
+    pub(crate) data: D,
 }
 
 impl<I: IntNumber, D: VerticalOrderData> VSegment<I, D> {
@@ -104,7 +124,7 @@ impl<I: IntNumber, D: VerticalOrderData> PartialOrd<Self> for VSegment<I, D> {
 impl<I: IntNumber, D: VerticalOrderData> Ord for VSegment<I, D> {
     #[inline(always)]
     fn cmp(&self, other: &Self) -> Ordering {
-        self.is_under_segment_order(other)
+        D::cmp_segments(self, other)
     }
 }
 

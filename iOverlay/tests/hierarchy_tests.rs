@@ -2,14 +2,52 @@ mod util;
 #[cfg(test)]
 mod tests {
     use i_float::int::point::IntPoint;
-    use i_shape::{int_shape, int_shapes};
     use i_overlay::core::fill_rule::FillRule;
     use i_overlay::core::hierarchy::ChildLink;
     use i_overlay::core::overlay::{ContourDirection, IntOverlayOptions, Overlay};
     use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::string::overlay::StringOverlay;
+    use i_overlay::string::rule::StringRule;
+    use i_shape::{int_shape, int_shapes};
 
     fn contour(points: &[[i32; 2]]) -> Vec<IntPoint> {
         points.iter().map(|p| IntPoint::new(p[0], p[1])).collect()
+    }
+
+    #[test]
+    fn string_hierarchy_links_coincident_holes_and_cutouts() {
+        for hole_count in [4, 32] {
+            let width = 4 * hole_count + 1;
+            let subject = contour(&[[0, 0], [width, 0], [width, 4], [0, 4]]);
+            let mut overlay = StringOverlay::from_shape(&subject);
+            for index in 0..hole_count {
+                let x = 4 * index + 1;
+                overlay.add_string_path(&contour(&[[x, 1], [x + 2, 1], [x + 2, 3], [x, 3], [x, 1]]));
+            }
+            let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+
+            for output_direction in [ContourDirection::CounterClockwise, ContourDirection::Clockwise] {
+                let options = IntOverlayOptions {
+                    output_direction,
+                    ..Default::default()
+                };
+                let hierarchy = graph.extract_shape_hierarchy(StringRule::Slice, options);
+                let flat = &hierarchy.shapes;
+                assert_eq!(flat.shape_ranges.len(), hole_count as usize + 1);
+                assert_eq!(hierarchy.links.len(), hole_count as usize);
+                for (index, link) in hierarchy.links.iter().enumerate() {
+                    let parent = &flat.shape_ranges[link.parent_shape_index];
+                    let child = &flat.shape_ranges[link.child_shape_index];
+                    assert_eq!(parent.len(), hole_count as usize + 1);
+                    assert_eq!(link.parent_contour_index, parent.start + index + 1);
+                    assert_eq!(child.len(), 1);
+                    let hole = &flat.points[flat.contour_ranges[link.parent_contour_index].clone()];
+                    let cutout = &flat.points[flat.contour_ranges[child.start].clone()];
+                    assert_eq!(hole.len(), cutout.len());
+                    assert!(hole.iter().all(|point| cutout.contains(point)));
+                }
+            }
+        }
     }
 
     #[test]
@@ -148,7 +186,9 @@ mod tests {
                     assert!(owners.insert(link.parent_contour_index));
                     let parent = &flat.shape_ranges[link.parent_shape_index];
                     assert_eq!(parent.len(), 5);
-                    assert!(link.parent_contour_index > parent.start && link.parent_contour_index < parent.end);
+                    assert!(
+                        link.parent_contour_index > parent.start && link.parent_contour_index < parent.end
+                    );
                     let child = &flat.shape_ranges[link.child_shape_index];
                     assert_eq!(child.len(), 1);
                     let child_points = &flat.points[flat.contour_ranges[child.start].clone()];
@@ -170,7 +210,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn one_inner_shape() {
         #[rustfmt::skip]
@@ -191,12 +230,11 @@ mod tests {
                 [[7, -3], [9, -3], [9, -1], [7, -1]]
               ]
             ];
-        let inner_shape= int_shape![[[7, 2], [9, 2], [9, 4], [7, 4]]];
+        let inner_shape = int_shape![[[7, 2], [9, 2], [9, 4], [7, 4]]];
         shapes.push(inner_shape.clone());
 
-
-        let hierarchy = Overlay::from_subj(&shapes).
-            overlay_hierarchy(OverlayRule::Subject, FillRule::NonZero);
+        let hierarchy =
+            Overlay::from_subj(&shapes).overlay_hierarchy(OverlayRule::Subject, FillRule::NonZero);
 
         let link = hierarchy.links.first().unwrap();
 
