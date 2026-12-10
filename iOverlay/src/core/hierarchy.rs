@@ -43,6 +43,15 @@ impl<I: IntNumber> Default for FlatShapeHierarchy<I> {
     }
 }
 
+impl<I: IntNumber> FlatShapeHierarchy<I> {
+    /// Returns the hole's contour index within its parent shape for a link from this hierarchy.
+    /// The outer contour is at index 0 and the first hole is at index 1.
+    #[inline]
+    pub fn local_parent_contour_index(&self, link: ChildLink) -> usize {
+        link.parent_contour_index - self.shapes.shape_ranges[link.parent_shape_index].start
+    }
+}
+
 impl<I> FlatShapeHierarchy<I>
 where
     I: IntNumber + Expiration + SortKey,

@@ -353,6 +353,7 @@ mod tests {
 
             assert_eq!(hierarchy.links[1].parent_shape_index, 0);
             assert_eq!(hierarchy.links[1].parent_contour_index, 2);
+            assert_eq!(hierarchy.local_parent_contour_index(hierarchy.links[1]), 2);
             assert_eq!(hierarchy.links[1].child_shape_index, 1);
         }
     }
@@ -384,6 +385,7 @@ mod tests {
 
             assert_eq!(hierarchy.links[1].parent_shape_index, 1);
             assert_eq!(hierarchy.links[1].parent_contour_index, 3);
+            assert_eq!(hierarchy.local_parent_contour_index(hierarchy.links[1]), 1);
             assert_eq!(hierarchy.links[1].child_shape_index, 2);
         }
     }

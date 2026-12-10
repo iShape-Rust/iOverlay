@@ -4,6 +4,7 @@
 
 - `StringGraph::extract_shape_hierarchy` returns sliced shapes and links each nested shape to the hole that directly contains it.
 - `FlatShapeHierarchy::from_partition` builds the same hierarchy from an existing polygon partition.
+- Integer and floating-point hierarchies now provide `local_parent_contour_index` to find a linked hole's contour index within its parent shape.
 
 ### Fixed
 

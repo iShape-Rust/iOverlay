@@ -24,6 +24,15 @@ impl<P> Default for FloatFlatShapeHierarchy<P> {
     }
 }
 
+impl<P> FloatFlatShapeHierarchy<P> {
+    /// Returns the hole's contour index within its parent shape for a link from this hierarchy.
+    /// The outer contour is at index 0 and the first hole is at index 1.
+    #[inline]
+    pub fn local_parent_contour_index(&self, link: ChildLink) -> usize {
+        link.parent_contour_index - self.shapes.shape_ranges[link.parent_shape_index].start
+    }
+}
+
 impl<P: FloatPointCompatible> FloatFlatShapeHierarchy<P> {
     pub(crate) fn from_int<I: IntNumber>(
         hierarchy: FlatShapeHierarchy<I>,
@@ -169,6 +178,7 @@ mod tests {
                 },
             ]
         );
+        assert_eq!(hierarchy.local_parent_contour_index(hierarchy.links[1]), 1);
     }
 
     #[test]
