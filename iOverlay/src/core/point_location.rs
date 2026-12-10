@@ -3,7 +3,7 @@
 use crate::core::integer::OverlayInt;
 use crate::core::overlay::ShapeType;
 use crate::geom::end::End;
-use crate::geom::v_segment::VSegment;
+use crate::geom::v_segment::{NoOverlap, VSegment};
 use crate::segm::boolean::ShapeCountBoolean;
 use crate::segm::build::BuildSegments;
 use crate::segm::segment::Segment;
@@ -141,7 +141,7 @@ fn contains_with_scan<I, S>(
     result: &mut [bool],
 ) where
     I: OverlayInt,
-    S: KeyExpCollection<VSegment<I>, I, ShapeCountBoolean>,
+    S: KeyExpCollection<VSegment<I, NoOverlap>, I, ShapeCountBoolean>,
 {
     let mut node = Vec::with_capacity(4);
     let mut segment_index = 0;
@@ -174,7 +174,12 @@ fn contains_with_scan<I, S>(
                 sum = sum.add(segment.count);
 
                 if segment.x_segment.is_not_vertical() {
-                    scan.insert(segment.x_segment.into(), sum, p.x);
+                    let v_seg = VSegment {
+                        a: segment.x_segment.a,
+                        b: segment.x_segment.b,
+                        data: NoOverlap,
+                    };
+                    scan.insert(v_seg, sum, p.x);
                 }
             }
 

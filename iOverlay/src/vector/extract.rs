@@ -7,7 +7,7 @@ use crate::core::integer::OverlayInt;
 use crate::core::link::{OverlayLink, OverlayLinkFilter};
 use crate::core::overlay::ContourDirection;
 use crate::core::overlay_rule::OverlayRule;
-use crate::geom::v_segment::{BottomSegment, VSegment};
+use crate::geom::v_segment::{BottomSegment, NoOverlap, VSegment};
 use crate::segm::segment::SegmentFill;
 use crate::vector::edge::{DataVectorEdge, DataVectorPath, DataVectorShape};
 use crate::vector::simplify::VectorSimplify;
@@ -47,7 +47,8 @@ where
         buffer: &mut BooleanExtractionBuffer<I>,
         store: &mut D::Store,
     ) -> Vec<DataVectorShape<I, D>> {
-        let clockwise = self.options.output_direction == ContourDirection::Clockwise;
+        let main_direction = self.options.output_direction;
+        let clockwise = main_direction == ContourDirection::Clockwise;
         self.links
             .filter_by_overlay_into(overlay_rule, &mut buffer.visited);
 
@@ -100,7 +101,7 @@ where
             }
         }
 
-        shapes.join_sorted_holes(holes, anchors, clockwise);
+        shapes.join_sorted_holes(holes, anchors, main_direction);
 
         if !self.options.preserve_output_collinear {
             shapes.simplify_contour();
@@ -214,14 +215,14 @@ where
     fn join_sorted_holes(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        anchors: Vec<IdSegment<I>>,
-        clockwise: bool,
+        anchors: Vec<IdSegment<I, NoOverlap>>,
+        main_direction: ContourDirection,
     );
     fn scan_join(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        hole_segments: Vec<IdSegment<I>>,
-        clockwise: bool,
+        hole_segments: Vec<IdSegment<I, NoOverlap>>,
+        main_direction: ContourDirection,
     );
 }
 
@@ -233,8 +234,8 @@ where
     fn join_sorted_holes(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        anchors: Vec<IdSegment<I>>,
-        clockwise: bool,
+        anchors: Vec<IdSegment<I, NoOverlap>>,
+        main_direction: ContourDirection,
     ) {
         if self.is_empty() || holes.is_empty() {
             return;
@@ -249,26 +250,41 @@ where
 
         let mut anchors = anchors;
         anchors.add_sort_by_angle();
-        self.scan_join(holes, anchors, clockwise);
+        self.scan_join(holes, anchors, main_direction);
     }
 
     fn scan_join(
         &mut self,
         holes: Vec<DataVectorPath<I, D>>,
-        hole_segments: Vec<IdSegment<I>>,
-        clockwise: bool,
+        hole_segments: Vec<IdSegment<I, NoOverlap>>,
+        main_direction: ContourDirection,
     ) {
         let x_min = hole_segments[0].v_segment.a.x;
         let x_max = hole_segments[hole_segments.len() - 1].v_segment.a.x;
+        let clockwise = main_direction == ContourDirection::Clockwise;
 
         let capacity = self.iter().fold(0, |s, it| s + it[0].len()) / 2;
         let mut segments = Vec::with_capacity(capacity);
         for (i, shape) in self.iter().enumerate() {
-            shape[0].append_id_segments(&mut segments, ContourIndex::new_shape(i), x_min, x_max, clockwise);
+            shape[0].append_id_segments(
+                &mut segments,
+                ContourIndex::new_shape(i),
+                x_min,
+                x_max,
+                clockwise,
+                NoOverlap,
+            );
         }
 
         for (i, hole) in holes.iter().enumerate() {
-            hole.append_id_segments(&mut segments, ContourIndex::new_hole(i), x_min, x_max, clockwise);
+            hole.append_id_segments(
+                &mut segments,
+                ContourIndex::new_hole(i),
+                x_min,
+                x_max,
+                clockwise,
+                NoOverlap,
+            );
         }
 
         segments.sort_by_a_then_by_angle();
@@ -287,7 +303,7 @@ where
 }
 
 #[inline]
-fn most_left_bottom<I: IntNumber, D>(path: &DataVectorPath<I, D>) -> VSegment<I> {
+fn most_left_bottom<I: IntNumber, D>(path: &DataVectorPath<I, D>) -> VSegment<I, NoOverlap> {
     let mut a = path[0].a;
     for e in path.iter().skip(1) {
         if e.a < a {
@@ -299,9 +315,12 @@ fn most_left_bottom<I: IntNumber, D>(path: &DataVectorPath<I, D>) -> VSegment<I>
 }
 
 #[inline]
-fn most_left_bottom_from<I: IntNumber, D>(path: &DataVectorPath<I, D>, a: IntPoint<I>) -> VSegment<I> {
+fn most_left_bottom_from<I: IntNumber, D>(
+    path: &DataVectorPath<I, D>,
+    a: IntPoint<I>,
+) -> VSegment<I, NoOverlap> {
     let n = path.len();
-    let mut result: Option<VSegment<I>> = None;
+    let mut result: Option<VSegment<I, NoOverlap>> = None;
 
     for (i, edge) in path.iter().enumerate() {
         if edge.a != a {
@@ -312,15 +331,27 @@ fn most_left_bottom_from<I: IntNumber, D>(path: &DataVectorPath<I, D>, a: IntPoi
         // Check every incident edge at that point and keep the lowest anchor edge.
         let b0 = edge.b;
         let b1 = path[(i + n - 1) % n].a;
-        result.update_if_under(VSegment { a, b: b0 });
-        result.update_if_under(VSegment { a, b: b1 });
+        result.update_if_under(VSegment {
+            a,
+            b: b0,
+            data: NoOverlap,
+        });
+        result.update_if_under(VSegment {
+            a,
+            b: b1,
+            data: NoOverlap,
+        });
     }
 
-    result.unwrap_or(VSegment { a, b: a })
+    result.unwrap_or(VSegment {
+        a,
+        b: a,
+        data: NoOverlap,
+    })
 }
 
 #[inline]
-fn is_sorted<I: IntNumber>(segments: &[IdSegment<I>]) -> bool {
+fn is_sorted<I: IntNumber>(segments: &[IdSegment<I, NoOverlap>]) -> bool {
     segments
         .windows(2)
         .all(|slice| slice[0].v_segment.a <= slice[1].v_segment.a)

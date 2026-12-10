@@ -1,7 +1,7 @@
 use crate::core::fill_rule::FillRule;
 use crate::core::solver::Solver;
 use crate::geom::end::End;
-use crate::geom::v_segment::VSegment;
+use crate::geom::v_segment::{NoOverlap, VSegment};
 use crate::segm::segment::{Segment, SegmentFill};
 use crate::segm::winding::WindingCount;
 use crate::util::log::Int;
@@ -39,7 +39,7 @@ where
     I: IntNumber + Expiration,
     C: WindingCount,
     F: FillStrategy<C>,
-    S: KeyExpCollection<VSegment<I>, I, C>,
+    S: KeyExpCollection<VSegment<I, NoOverlap>, I, C>,
     H: FillHandler<C, I, D>,
 {
     let mut node = Vec::with_capacity(4);
@@ -79,7 +79,12 @@ where
             }
 
             if sid.x_segment.is_not_vertical() {
-                scan.insert(sid.x_segment.into(), sum_count, p.x);
+                let v_seg = VSegment {
+                    a: sid.x_segment.a,
+                    b: sid.x_segment.b,
+                    data: NoOverlap,
+                };
+                scan.insert(v_seg, sum_count, p.x);
             }
         }
 
@@ -90,8 +95,8 @@ where
 }
 
 pub(crate) struct SweepRunner<C, I: IntNumber + Expiration> {
-    list: Option<KeyExpList<VSegment<I>, I, C>>,
-    tree: Option<KeyExpTree<VSegment<I>, I, C>>,
+    list: Option<KeyExpList<VSegment<I, NoOverlap>, I, C>>,
+    tree: Option<KeyExpTree<VSegment<I, NoOverlap>, I, C>>,
 }
 
 impl<C: WindingCount, I: IntNumber + Expiration> SweepRunner<C, I> {
@@ -156,7 +161,7 @@ impl<C: WindingCount, I: IntNumber + Expiration> SweepRunner<C, I> {
     }
 
     #[inline]
-    fn take_scan_list(&mut self, capacity: usize) -> KeyExpList<VSegment<I>, I, C> {
+    fn take_scan_list(&mut self, capacity: usize) -> KeyExpList<VSegment<I, NoOverlap>, I, C> {
         if let Some(mut list) = self.list.take() {
             list.clear();
             list.reserve_capacity(capacity);
@@ -167,7 +172,7 @@ impl<C: WindingCount, I: IntNumber + Expiration> SweepRunner<C, I> {
     }
 
     #[inline]
-    fn take_scan_tree(&mut self, capacity: usize) -> KeyExpTree<VSegment<I>, I, C> {
+    fn take_scan_tree(&mut self, capacity: usize) -> KeyExpTree<VSegment<I, NoOverlap>, I, C> {
         if let Some(mut tree) = self.tree.take() {
             tree.clear();
             tree.reserve_capacity(capacity);

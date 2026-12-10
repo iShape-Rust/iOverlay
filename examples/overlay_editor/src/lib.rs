@@ -15,6 +15,7 @@ pub fn run_desktop() -> eframe::Result {
         concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/stroke"),
         concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/variable_stroke"),
         concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/outline"),
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/hierarchy"),
     );
     eframe::run_native(
         "iOverlay Editor",

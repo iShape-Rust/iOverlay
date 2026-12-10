@@ -1,7 +1,11 @@
 use crate::geom::camera::Camera;
 use eframe::egui::{Color32, Mesh, Painter, Shape, Stroke};
 use i_triangle::i_overlay::core::fill_rule::FillRule;
-use i_triangle::i_overlay::i_shape::int::{count::PointsCount, path::IntPaths, shape::IntShapes};
+use i_triangle::i_overlay::i_shape::int::{
+    count::PointsCount,
+    path::{IntPath, IntPaths},
+    shape::IntShapes,
+};
 use i_triangle::int::{
     triangulation::IntTriangulation, triangulator::IntTriangulator, validation::Validation,
 };
@@ -59,6 +63,18 @@ impl ShapeWidget {
         }
     }
 
+    pub(crate) fn with_contour(
+        contour: &IntPath<i32>,
+        camera: Camera,
+        color: Color32,
+        width: f32,
+    ) -> Self {
+        Self {
+            fill: None,
+            strokes: Self::strokes(std::slice::from_ref(contour), camera, Some(color), width),
+        }
+    }
+
     fn fill_mesh(
         triangulation: IntTriangulation<i32, usize>,
         camera: Camera,
@@ -77,7 +93,7 @@ impl ShapeWidget {
     }
 
     fn strokes(
-        paths: &IntPaths<i32>,
+        paths: &[IntPath<i32>],
         camera: Camera,
         color: Option<Color32>,
         width: f32,

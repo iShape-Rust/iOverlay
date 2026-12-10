@@ -1,5 +1,7 @@
 use crate::bind::segment::{ContourIndex, IdSegment, IdSegments};
 use crate::bind::solver::{LeftBottomSegment, ShapeBinder, SortByAngle};
+use crate::core::overlay::ContourDirection;
+use crate::geom::v_segment::{AllowOverlap, VerticalOrderData};
 use alloc::vec::Vec;
 use i_float::int::number::int::IntNumber;
 use i_key_sort::sort::key::SortKey;
@@ -41,16 +43,33 @@ impl<I: IntNumber> Default for FlatShapeHierarchy<I> {
     }
 }
 
+impl<I: IntNumber> FlatShapeHierarchy<I> {
+    /// Returns the hole's contour index within its parent shape for a link from this hierarchy.
+    /// The outer contour is at index 0 and the first hole is at index 1.
+    #[inline]
+    pub fn local_parent_contour_index(&self, link: ChildLink) -> usize {
+        link.parent_contour_index - self.shapes.shape_ranges[link.parent_shape_index].start
+    }
+}
+
 impl<I> FlatShapeHierarchy<I>
 where
     I: IntNumber + Expiration + SortKey,
 {
-    pub(crate) fn from_shapes(
-        mut shapes: IntShapes<I>,
-        clockwise: bool,
+    pub fn from_partition(
+        shapes: IntShapes<I>,
+        main_direction: ContourDirection,
         preserve_output_collinear: bool,
     ) -> Self {
-        let links = Self::bind_links(&shapes, clockwise);
+        Self::from_shapes::<AllowOverlap>(shapes, main_direction, preserve_output_collinear)
+    }
+
+    pub(crate) fn from_shapes<D: VerticalOrderData>(
+        mut shapes: IntShapes<I>,
+        main_direction: ContourDirection,
+        preserve_output_collinear: bool,
+    ) -> Self {
+        let links = Self::bind_links::<D>(&shapes, main_direction);
         if !preserve_output_collinear {
             // Extracted contours have non-zero area. Removing collinear
             // vertices preserves that area, so no contour or shape disappears
@@ -70,7 +89,10 @@ where
         Self { shapes, links }
     }
 
-    fn bind_links(shapes: &IntShapes<I>, clockwise: bool) -> Vec<ChildLink> {
+    fn bind_links<D: VerticalOrderData>(
+        shapes: &IntShapes<I>,
+        main_direction: ContourDirection,
+    ) -> Vec<ChildLink> {
         let shape_count = shapes.len();
         let hole_count = shapes.iter().map(|shape| shape.len().saturating_sub(1)).sum();
         if shape_count == 0 || hole_count == 0 {
@@ -86,12 +108,12 @@ where
             contour_index += shape.len();
         }
 
-        let mut anchors = Vec::with_capacity(shape_count);
+        let mut anchors: Vec<IdSegment<I, D>> = Vec::with_capacity(shape_count);
         for (shape_index, shape) in shapes.iter().enumerate() {
             let contour = &shape[0];
             anchors.push(IdSegment::with_segment(
                 ContourIndex::new_hole(shape_index),
-                contour.left_bottom_segment(),
+                contour.left_bottom_segment(main_direction),
             ));
         }
         anchors.sort_by_a_then_by_angle();
@@ -100,6 +122,8 @@ where
         let x_max = anchors[anchors.len() - 1].v_segment.a.x;
         let mut segments = Vec::with_capacity(shapes.points_count() / 2);
         let mut hole_index = 0;
+        let scan_clockwise = main_direction == ContourDirection::CounterClockwise;
+        let forward_data = D::forward(main_direction);
 
         for (shape_index, shape) in shapes.iter().enumerate() {
             shape[0].append_id_segments(
@@ -107,7 +131,8 @@ where
                 ContourIndex::new_hole(shape_index),
                 x_min,
                 x_max,
-                !clockwise,
+                scan_clockwise,
+                forward_data,
             );
 
             for hole in shape.iter().skip(1) {
@@ -116,7 +141,8 @@ where
                     ContourIndex::new_shape(hole_index),
                     x_min,
                     x_max,
-                    !clockwise,
+                    scan_clockwise,
+                    forward_data,
                 );
                 hole_index += 1;
             }

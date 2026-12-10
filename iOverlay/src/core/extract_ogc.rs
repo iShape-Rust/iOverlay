@@ -7,6 +7,7 @@ use crate::core::graph::OverlayGraph;
 use crate::core::integer::OverlayInt;
 use crate::core::overlay::ContourDirection;
 use crate::core::overlay_rule::OverlayRule;
+use crate::geom::v_segment::{NoOverlap, VSegment};
 use alloc::vec;
 use alloc::vec::Vec;
 use i_float::int::point::IntPoint;
@@ -21,7 +22,8 @@ where
         overlay_rule: OverlayRule,
         buffer: &mut BooleanExtractionBuffer<I>,
     ) -> IntShapes<I> {
-        let is_main_dir_cw = self.options.output_direction == ContourDirection::Clockwise;
+        let main_direction = self.options.output_direction;
+        let is_main_dir_cw = main_direction == ContourDirection::Clockwise;
 
         let mut contour_visited = if let Some(mut visited) = buffer.contour_visited.take() {
             let target_len = buffer.visited.len();
@@ -142,15 +144,16 @@ where
                 let contour = buffer.points.as_slice().to_vec();
 
                 let left_bottom = if is_main_dir_cw { contour[1] } else { contour[0] };
-                let v_segment = contour.left_bottom_segment_from(left_bottom);
+                let v_segment: VSegment<_, NoOverlap> =
+                    contour.left_bottom_segment_from(left_bottom, main_direction);
 
-                debug_assert!(v_segment == contour.left_bottom_segment());
+                debug_assert!(v_segment == contour.left_bottom_segment(main_direction));
                 let id_data = ContourIndex::new_hole(holes.len());
                 anchors.push(IdSegment::with_segment(id_data, v_segment));
                 holes.push(contour);
             }
 
-            shapes.join_sorted_holes(holes, anchors, is_main_dir_cw);
+            shapes.join_sorted_holes(holes, anchors, main_direction);
         }
 
         buffer.contour_visited = Some(contour_visited);
