@@ -37,7 +37,6 @@ impl GraphNode for OverlayNode {
 }
 
 impl<I: IntNumber, D> OverlayGraph<'_, I, D> {
-
     pub fn options(&self) -> &IntOverlayOptions<I::WideUInt> {
         &self.options
     }
