@@ -4,7 +4,7 @@
 
 use super::link::OverlayLink;
 use crate::build::builder::GraphNode;
-use crate::core::overlay::IntOverlayOptions;
+use crate::core::overlay::{ContourDirection, IntOverlayOptions};
 use alloc::vec::Vec;
 use i_float::int::number::int::IntNumber;
 
@@ -33,6 +33,27 @@ impl GraphNode for OverlayNode {
         } else {
             Self::Cross(indices.to_vec())
         }
+    }
+}
+
+impl<I: IntNumber, D> OverlayGraph<'_, I, D> {
+    pub fn options(&self) -> &IntOverlayOptions<I::WideUInt> {
+        &self.options
+    }
+    pub fn set_output_direction(&mut self, direction: ContourDirection) {
+        self.options.output_direction = direction;
+    }
+
+    pub fn set_preserve_output_collinear(&mut self, preserve: bool) {
+        self.options.preserve_output_collinear = preserve;
+    }
+
+    pub fn set_min_output_area(&mut self, area: I::WideUInt) {
+        self.options.min_output_area = area;
+    }
+
+    pub fn set_ogc(&mut self, ogc: bool) {
+        self.options.ogc = ogc;
     }
 }
 
