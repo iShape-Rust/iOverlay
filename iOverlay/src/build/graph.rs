@@ -68,8 +68,8 @@ where
             if consume_a > 0 {
                 let start = ai;
                 let end = ai + consume_a;
-                for idx in start..end {
-                    self.links[idx].a.id = node_id;
+                for (idx, link) in self.links.iter_mut().enumerate().take(end).skip(start) {
+                    link.a.id = node_id;
                     indices.push(idx);
                 }
                 ai = next_ai;
