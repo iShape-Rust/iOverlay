@@ -37,4 +37,5 @@ impl<I: IntNumber, D> OverlayLink<I, D> {
 
 pub(crate) trait OverlayLinkFilter {
     fn filter_by_overlay_into(&self, overlay_rule: OverlayRule, buffer: &mut Vec<VisitState>);
+    fn has_any_overlay(&self, overlay_rule: OverlayRule) -> bool;
 }
