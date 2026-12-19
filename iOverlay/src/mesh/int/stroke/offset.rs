@@ -7,6 +7,7 @@ use crate::mesh::int::style::IntStrokeStyle;
 use i_shape::{
     flat::buffer::FlatContoursBuffer, int::shape::IntShapes, source::int::resource::IntShapeResource,
 };
+use crate::core::overlay::Overlay;
 
 pub type IntStrokeError = IntOutlineError;
 
@@ -44,9 +45,10 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         closed: bool,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> Result<IntShapes<I>, IntStrokeError> {
-        Ok(self
-            .build_stroke_overlay(style, closed, options)
-            .overlay(OverlayRule::Subject, FillRule::Positive))
+        let count = 100;
+        let mut overlay = Overlay::new_custom(count, options, Default::default());
+        self.build_stroke_overlay_into(style, closed, &mut overlay);
+        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
     }
     fn stroke_custom_into(
         &self,
@@ -55,7 +57,11 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         options: IntOverlayOptions<I::WideUInt>,
         output: &mut FlatContoursBuffer<I>,
     ) -> Result<(), IntStrokeError> {
-        self.build_stroke_overlay(style, closed, options).overlay_into(
+        let count = 100;
+        let mut overlay = Overlay::new_custom(count, options, Default::default());
+        self.build_stroke_overlay_into(style, closed, &mut overlay);
+        
+        overlay.overlay_into(
             OverlayRule::Subject,
             FillRule::Positive,
             output,
