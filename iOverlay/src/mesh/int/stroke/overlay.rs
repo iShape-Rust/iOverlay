@@ -18,7 +18,8 @@ impl<I: OverlayInt> Overlay<I> {
         stroke.build_stroke_overlay_into(style, closed, self);
         self.overlay(OverlayRule::Subject, FillRule::Positive)
     }
-    fn stroke_into<R: IntShapeResource<I> + ?Sized>(
+    
+    pub fn stroke_into<R: IntShapeResource<I> + ?Sized>(
         &mut self,
         stroke: &R,
         style: &IntStrokeStyle<I>,
