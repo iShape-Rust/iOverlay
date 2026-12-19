@@ -2,9 +2,10 @@
 //! subject and clip polygons after boolean operations. The graph helps in extracting final shapes
 //! based on the overlay rule applied.
 
-use super::link::OverlayLink;
+use super::link::{OverlayLink, OverlayLinkFilter};
 use crate::build::builder::GraphNode;
 use crate::core::overlay::{ContourDirection, IntOverlayOptions};
+use crate::core::overlay_rule::OverlayRule;
 use alloc::vec::Vec;
 use i_float::int::number::int::IntNumber;
 
@@ -37,23 +38,43 @@ impl GraphNode for OverlayNode {
 }
 
 impl<I: IntNumber, D> OverlayGraph<'_, I, D> {
+    /// Returns the current extraction options.
+    #[inline]
     pub fn options(&self) -> &IntOverlayOptions<I::WideUInt> {
         &self.options
     }
+
+    /// Sets the winding direction for extracted outer contours (holes use the opposite direction).
+    #[inline]
     pub fn set_output_direction(&mut self, direction: ContourDirection) {
         self.options.output_direction = direction;
     }
 
+    /// Sets whether collinear vertices are preserved in extracted contours.
+    #[inline]
     pub fn set_preserve_output_collinear(&mut self, preserve: bool) {
         self.options.preserve_output_collinear = preserve;
     }
 
+    /// Sets the minimum area threshold for extracted contours.
+    #[inline]
     pub fn set_min_output_area(&mut self, area: I::WideUInt) {
         self.options.min_output_area = area;
     }
 
+    /// Sets whether extracted shapes enforce OGC validity.
+    #[inline]
     pub fn set_ogc(&mut self, ogc: bool) {
         self.options.ogc = ogc;
+    }
+
+    /// Returns `true` if the graph contains at least one link matching `overlay_rule`.
+    ///
+    /// Performs a fast link-level check without extracting contours and ignores `min_output_area`.
+    /// For [`OverlayRule::Intersect`], touching boundaries without interior overlap returns `false`.
+    #[inline]
+    pub fn has_any_links(&self, overlay_rule: OverlayRule) -> bool {
+        self.links.has_any_overlay(overlay_rule)
     }
 }
 

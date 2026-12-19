@@ -297,6 +297,19 @@ impl<I: IntNumber, D> OverlayLinkFilter for [OverlayLink<I, D>] {
             OverlayRule::InverseDifference => filter_inverse_difference_into(self, buffer),
         }
     }
+
+    #[inline]
+    fn has_any_overlay(&self, overlay_rule: OverlayRule) -> bool {
+        match overlay_rule {
+            OverlayRule::Subject => self.iter().any(|link| link.fill.is_subject()),
+            OverlayRule::Clip => self.iter().any(|link| link.fill.is_clip()),
+            OverlayRule::Intersect => self.iter().any(|link| link.fill.is_intersect()),
+            OverlayRule::Union => self.iter().any(|link| link.fill.is_union()),
+            OverlayRule::Difference => self.iter().any(|link| link.fill.is_difference()),
+            OverlayRule::Xor => self.iter().any(|link| link.fill.is_xor()),
+            OverlayRule::InverseDifference => self.iter().any(|link| link.fill.is_inverse_difference()),
+        }
+    }
 }
 
 #[inline]
