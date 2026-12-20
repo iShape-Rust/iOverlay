@@ -332,10 +332,8 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_outline(self, style, Some(scale))?;
-        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .outline_fixed_scale(self, style, scale)
     }
 
     fn outline_custom_fixed_scale_into_as<I>(
@@ -348,11 +346,8 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_outline(self, style, Some(scale))?;
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
-        Ok(())
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .outline_fixed_scale_into(self, style, scale, output)
     }
 }
 
@@ -380,6 +375,30 @@ where
         self.build_outline(source, style, None)
             .expect("Invalid offset bounds");
         self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
+    }
+
+    pub fn outline_fixed_scale<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        scale: P::Scalar,
+    ) -> Result<Shapes<P>, FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_outline(source, style, Some(scale))?;
+        Ok(self.overlay(OverlayRule::Subject, FillRule::Positive))
+    }
+
+    pub fn outline_fixed_scale_into<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        scale: P::Scalar,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_outline(source, style, Some(scale))?;
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
+        Ok(())
     }
 
     fn build_outline<S: ShapeResource<P> + ?Sized>(

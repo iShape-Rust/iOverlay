@@ -19,15 +19,47 @@ use i_shape::flat::float::FloatFlatContoursBuffer;
 #[cfg(feature = "variable_stroke_debug")]
 use crate::mesh::float::variable_stroke::VariableStrokeDebugResult;
 
-/// Builds round-cap, round-join strokes whose width is stored at each centerline vertex.
+/// Builds variable-width strokes along one or more open paths with round caps and joins.
+///
+/// Each [vertex](crate::mesh::float::variable_stroke::StrokeVertex) specifies the full
+/// width in the same units as its coordinates. Negative widths count as zero.
+/// [`VariableStrokeStyle`] controls the arc resolution and construction math.
+/// Overlapping strokes merge into the same filled region.
+///
+/// The default engine uses `i32`. Use the `*_as::<I>` methods to select `i16`, `i32`,
+/// or `i64`. For repeated calls, [`FloatOverlay::variable_stroke`] and
+/// [`FloatOverlay::variable_stroke_into`] also reuse internal buffers.
+///
+/// Automatic scaling uses the bounds of all paths, including padding for the
+/// widest stroke. These methods panic if the bounds exceed the
+/// [coordinate limits](crate::float). Fixed-scale methods return a
+/// [`FixedScaleOverlayError`] for invalid bounds or scales.
+///
+/// # Example
+///
+/// ```
+/// use i_overlay::mesh::float::variable_stroke::{
+///     StrokeVertex, VariableStrokeStyle, offset::VariableStrokeOffset,
+/// };
+///
+/// let path = [
+///     StrokeVertex::new([0.0, 0.0], 2.0),
+///     StrokeVertex::new([10.0, 0.0], 6.0),
+/// ];
+/// let shapes = path.variable_stroke(VariableStrokeStyle::new());
+/// assert_eq!(shapes.len(), 1);
+/// ```
 pub trait VariableStrokeOffset<P>: VariableStrokeSource<P>
 where
     P: FloatPointCompatible + 'static,
 {
+    /// Returns stroke polygons with holes grouped by outer contour, using automatic scaling.
     fn variable_stroke(&self, style: VariableStrokeStyle<P::Scalar>) -> Shapes<P> {
         self.variable_stroke_custom(style, Default::default())
     }
 
+    /// Writes the contours of [`Self::variable_stroke`] to a flat buffer without grouping holes.
+    /// Replaces the contents of `output` and clears it if the result is empty.
     fn variable_stroke_into(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -36,6 +68,8 @@ where
         self.variable_stroke_custom_into(style, Default::default(), output)
     }
 
+    /// Like [`Self::variable_stroke`], with custom [`OverlayOptions`] for filtering,
+    /// contour direction, and cleanup.
     fn variable_stroke_custom(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -44,6 +78,8 @@ where
         self.variable_stroke_custom_as::<i32>(style, options)
     }
 
+    /// Writes the contours of [`Self::variable_stroke_custom`] to `output`,
+    /// replacing its previous contents.
     fn variable_stroke_custom_into(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -53,6 +89,15 @@ where
         self.variable_stroke_custom_into_as::<i32>(style, options, output)
     }
 
+    /// Returns stroke polygons using `scale` integer units per input unit.
+    ///
+    /// Use `scale = 1.0 / grid_size`. The grid is centered on the padded input bounds.
+    /// If every radius rounds to one grid unit or less, the result is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FixedScaleOverlayError`] if the scale is invalid or the padded
+    /// bounds exceed the supported range at this scale.
     fn variable_stroke_fixed_scale(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -61,6 +106,8 @@ where
         self.variable_stroke_custom_fixed_scale(style, Default::default(), scale)
     }
 
+    /// Writes the contours of [`Self::variable_stroke_fixed_scale`] to `output`.
+    /// An empty result clears the buffer. An error leaves it unchanged.
     fn variable_stroke_fixed_scale_into(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -70,6 +117,8 @@ where
         self.variable_stroke_custom_fixed_scale_into(style, Default::default(), scale, output)
     }
 
+    /// Like [`Self::variable_stroke_fixed_scale`], with custom [`OverlayOptions`].
+    /// The minimum output area is measured in squared input units.
     fn variable_stroke_custom_fixed_scale(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -79,6 +128,8 @@ where
         self.variable_stroke_custom_fixed_scale_as::<i32>(style, options, scale)
     }
 
+    /// Writes the contours of [`Self::variable_stroke_custom_fixed_scale`] to `output`.
+    /// An empty result clears the buffer. An error leaves it unchanged.
     fn variable_stroke_custom_fixed_scale_into(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -89,6 +140,7 @@ where
         self.variable_stroke_custom_fixed_scale_into_as::<i32>(style, options, scale, output)
     }
 
+    /// Like [`Self::variable_stroke`], using integer engine `I`.
     fn variable_stroke_as<I>(&self, style: VariableStrokeStyle<P::Scalar>) -> Shapes<P>
     where
         I: OverlayInt + 'static,
@@ -96,6 +148,7 @@ where
         self.variable_stroke_custom_as::<I>(style, Default::default())
     }
 
+    /// Like [`Self::variable_stroke_into`], using integer engine `I`.
     fn variable_stroke_into_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -106,6 +159,7 @@ where
         self.variable_stroke_custom_into_as::<I>(style, Default::default(), output)
     }
 
+    /// Like [`Self::variable_stroke_custom`], using integer engine `I`.
     fn variable_stroke_custom_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -117,6 +171,7 @@ where
         FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).variable_stroke(self, style)
     }
 
+    /// Like [`Self::variable_stroke_custom_into`], using integer engine `I`.
     fn variable_stroke_custom_into_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -129,6 +184,7 @@ where
             .variable_stroke_into(self, style, output)
     }
 
+    /// Like [`Self::variable_stroke_fixed_scale`], using integer engine `I`.
     fn variable_stroke_fixed_scale_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -140,6 +196,7 @@ where
         self.variable_stroke_custom_fixed_scale_as::<I>(style, Default::default(), scale)
     }
 
+    /// Like [`Self::variable_stroke_fixed_scale_into`], using integer engine `I`.
     fn variable_stroke_fixed_scale_into_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -152,6 +209,7 @@ where
         self.variable_stroke_custom_fixed_scale_into_as::<I>(style, Default::default(), scale, output)
     }
 
+    /// Like [`Self::variable_stroke_custom_fixed_scale`], using integer engine `I`.
     fn variable_stroke_custom_fixed_scale_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -161,18 +219,11 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_variable_stroke(
-            self,
-            style,
-            Some(scale),
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        )?;
-        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .variable_stroke_fixed_scale(self, style, scale)
     }
 
+    /// Like [`Self::variable_stroke_custom_fixed_scale_into`], using integer engine `I`.
     fn variable_stroke_custom_fixed_scale_into_as<I>(
         &self,
         style: VariableStrokeStyle<P::Scalar>,
@@ -183,17 +234,8 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_variable_stroke(
-            self,
-            style,
-            Some(scale),
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        )?;
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
-        Ok(())
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .variable_stroke_fixed_scale_into(self, style, scale, output)
     }
 }
 
@@ -211,11 +253,14 @@ pub trait VariableStrokeDebug<P>: VariableStrokeSource<P>
 where
     P: FloatPointCompatible + 'static,
 {
+    /// Returns the final stroke polygons and the directed edges before merging.
+    /// Edges appear in insertion order and record their source path and edge type.
+    /// Uses automatic scaling and the `i32` engine.
     fn variable_stroke_debug(&self, style: VariableStrokeStyle<P::Scalar>) -> VariableStrokeDebugResult<P> {
         let mut overlay = FloatOverlay::<P>::new(0);
         let mut edges = alloc::vec::Vec::new();
         overlay
-            .build_variable_stroke(self, style, None, Some(&mut edges))
+            .build_variable_stroke_with_edges(self, style, None, Some(&mut edges))
             .expect("Invalid offset bounds");
         let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
         let edges = edges
@@ -247,40 +292,131 @@ where
     P: FloatPointCompatible,
     I: OverlayInt,
 {
+    /// Builds variable-width stroke polygons from open paths with round caps and joins.
+    ///
+    /// Each [vertex](crate::mesh::float::variable_stroke::StrokeVertex) gives the full
+    /// stroke width in input units. Negative widths count as zero. The overlay chooses
+    /// a scale for all paths based on their bounds and the largest radius.
+    ///
+    /// Each call replaces the previous geometry and reuses internal buffers while
+    /// keeping the options and solver. Use [`Self::variable_stroke_into`] to reuse
+    /// the output buffer as well.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the input or padded bounds violate the [coordinate limits](crate::float).
     pub fn variable_stroke<S: VariableStrokeSource<P> + ?Sized>(
         &mut self,
         source: &S,
         style: VariableStrokeStyle<P::Scalar>,
     ) -> Shapes<P> {
-        self.build_variable_stroke(
-            source,
-            style,
-            None,
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        )
-        .expect("Invalid offset bounds");
+        self.build_variable_stroke(source, style, None)
+            .expect("Invalid offset bounds");
         self.overlay(OverlayRule::Subject, FillRule::Positive)
     }
 
+    /// Writes the contours of [`Self::variable_stroke`] to a reusable flat buffer.
+    ///
+    /// Replaces the previous geometry and writes points and contour ranges without
+    /// grouping holes. An empty result clears both points and ranges.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the input or padded bounds violate the [coordinate limits](crate::float).
     pub fn variable_stroke_into<S: VariableStrokeSource<P> + ?Sized>(
         &mut self,
         source: &S,
         style: VariableStrokeStyle<P::Scalar>,
         output: &mut FloatFlatContoursBuffer<P>,
     ) {
-        self.build_variable_stroke(
-            source,
-            style,
-            None,
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        )
-        .expect("Invalid offset bounds");
+        self.build_variable_stroke(source, style, None)
+            .expect("Invalid offset bounds");
         self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
     }
 
+    /// Builds the polygons of [`Self::variable_stroke`] at a scale supplied for this call.
+    ///
+    /// The grid spacing is `1.0 / scale`. Each call centers the grid on the padded
+    /// bounds of `source`, so the origin can change even when the scale stays the same.
+    /// If every radius rounds to one grid unit or less, the result is empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FixedScaleOverlayError`] if `scale` is nonpositive, nonfinite, has a
+    /// nonfinite reciprocal, or is too large for the padded bounds. Invalid input
+    /// or padded bounds also return an error. Errors preserve the previous geometry.
+    pub fn variable_stroke_fixed_scale<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: VariableStrokeStyle<P::Scalar>,
+        scale: P::Scalar,
+    ) -> Result<Shapes<P>, FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_variable_stroke(source, style, Some(scale))?;
+        Ok(self.overlay(OverlayRule::Subject, FillRule::Positive))
+    }
+
+    /// Writes the contours of [`Self::variable_stroke_fixed_scale`] to a reusable flat buffer.
+    ///
+    /// Success replaces the previous geometry and the contents of `output`.
+    /// An empty result clears both points and contour ranges.
+    ///
+    /// # Errors
+    ///
+    /// Invalid bounds or scales return [`FixedScaleOverlayError`] and leave both the
+    /// previous geometry and `output` unchanged.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use i_overlay::float::overlay::FloatOverlay;
+    /// use i_overlay::i_shape::flat::float::FloatFlatContoursBuffer;
+    /// use i_overlay::mesh::float::variable_stroke::{StrokeVertex, VariableStrokeStyle};
+    ///
+    /// let path = [
+    ///     StrokeVertex::new([0.0, 0.0], 1.0),
+    ///     StrokeVertex::new([10.0, 0.0], 2.0),
+    /// ];
+    /// let style = VariableStrokeStyle::new();
+    /// let mut overlay = FloatOverlay::<[f64; 2]>::new(0);
+    /// let mut output = FloatFlatContoursBuffer::default();
+    ///
+    /// overlay.variable_stroke_fixed_scale_into(&path, style, 1000.0, &mut output)?;
+    /// assert_eq!(output.ranges.len(), 1);
+    ///
+    /// overlay.variable_stroke_fixed_scale_into(&path, style, 1.0, &mut output)?;
+    /// assert!(output.is_empty());
+    /// # Ok::<(), i_overlay::float::scale::FixedScaleOverlayError>(())
+    /// ```
+    pub fn variable_stroke_fixed_scale_into<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: VariableStrokeStyle<P::Scalar>,
+        scale: P::Scalar,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_variable_stroke(source, style, Some(scale))?;
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
+        Ok(())
+    }
+
     fn build_variable_stroke<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: VariableStrokeStyle<P::Scalar>,
+        scale: Option<P::Scalar>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        self.build_variable_stroke_with_edges(
+            source,
+            style,
+            scale,
+            #[cfg(feature = "variable_stroke_debug")]
+            None,
+        )
+    }
+
+    fn build_variable_stroke_with_edges<S: VariableStrokeSource<P> + ?Sized>(
         &mut self,
         source: &S,
         style: VariableStrokeStyle<P::Scalar>,

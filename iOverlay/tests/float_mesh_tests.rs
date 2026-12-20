@@ -110,3 +110,106 @@ fn area_threshold_survives_changes_in_mesh_and_boolean_scale() {
     assert!(overlay.overlay(OverlayRule::Union, FillRule::NonZero).is_empty());
     assert_eq!(overlay.outline(&square, &OutlineStyle::new(1.0)).len(), 1);
 }
+
+#[test]
+fn fixed_and_automatic_mesh_operations_share_one_overlay() {
+    let square = [[0.0, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+    let path = &square[..2];
+    let vertices = [StrokeVertex::new(path[0], 1.0), StrokeVertex::new(path[1], 2.0)];
+    let stroke = StrokeStyle::new(1.0);
+    let outline = OutlineStyle::new(0.25);
+    let variable = VariableStrokeStyle::new();
+    let mut overlay = FloatOverlay::<[f64; 2], i64>::new(0);
+    let mut output = FloatFlatContoursBuffer::with_capacity(256, 8);
+    let points = output.points.as_ptr();
+
+    for scale in [1.0, 1000.0, 1.0] {
+        let coarse = scale == 1.0;
+        let shapes = overlay.stroke_fixed_scale(path, &stroke, false, scale).unwrap();
+        assert_eq!(shapes.is_empty(), coarse);
+        overlay
+            .stroke_fixed_scale_into(path, &stroke, false, scale, &mut output)
+            .unwrap();
+        assert_eq!(
+            output.to_contours(),
+            shapes.into_iter().flatten().collect::<Vec<_>>()
+        );
+
+        let shapes = overlay.outline_fixed_scale(&square, &outline, scale).unwrap();
+        assert_eq!(
+            shapes[0][0].iter().map(|p| p[0]).fold(0.0, f64::min),
+            if coarse { 0.0 } else { -0.25 }
+        );
+        overlay
+            .outline_fixed_scale_into(&square, &outline, scale, &mut output)
+            .unwrap();
+        assert_eq!(output.to_contours(), shapes[0]);
+
+        let shapes = overlay
+            .variable_stroke_fixed_scale(&vertices[..], variable, scale)
+            .unwrap();
+        assert_eq!(shapes.is_empty(), coarse);
+        overlay
+            .variable_stroke_fixed_scale_into(&vertices[..], variable, scale, &mut output)
+            .unwrap();
+        assert_eq!(
+            output.to_contours(),
+            shapes.into_iter().flatten().collect::<Vec<_>>()
+        );
+        assert_eq!(output.points.as_ptr(), points);
+        assert_eq!(overlay.stroke(path, &stroke, false).len(), 1);
+    }
+}
+
+#[test]
+fn fixed_scale_errors_preserve_the_overlay_and_output() {
+    use i_overlay::float::scale::FixedScaleOverlayError;
+
+    let square = [[0.0_f64, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+    let mut overlay = FloatOverlay::<_, i16>::from_subj(&square);
+    let mut output = FloatFlatContoursBuffer::default();
+    overlay.overlay_into(OverlayRule::Subject, FillRule::NonZero, &mut output);
+    let expected = output.clone();
+    assert!(!expected.is_empty());
+
+    let empty: Vec<Vec<[f64; 2]>> = vec![];
+    assert_eq!(
+        overlay.stroke_fixed_scale_into(&empty, &StrokeStyle::new(1.0), false, 0.0, &mut output),
+        Err(FixedScaleOverlayError::ScaleNonPositive)
+    );
+    assert_eq!(
+        overlay.outline_fixed_scale_into(&square, &OutlineStyle::new(1.0), 2048.0, &mut output),
+        Err(FixedScaleOverlayError::ScaleTooLarge)
+    );
+    let vertices = [StrokeVertex::new([f64::NAN, 0.0], 1.0)];
+    assert!(matches!(
+        overlay.variable_stroke_fixed_scale_into(&vertices, Default::default(), 1.0, &mut output),
+        Err(FixedScaleOverlayError::InvalidRect(_))
+    ));
+    assert_eq!(output, expected);
+    overlay.overlay_into(OverlayRule::Subject, FillRule::NonZero, &mut output);
+    assert_eq!(output, expected);
+    overlay
+        .stroke_fixed_scale_into(&empty, &StrokeStyle::new(1.0), false, 1.0, &mut output)
+        .unwrap();
+    assert!(output.points.is_empty() && output.ranges.is_empty());
+    assert!(
+        overlay
+            .overlay(OverlayRule::Subject, FillRule::NonZero)
+            .is_empty()
+    );
+}
+
+#[test]
+fn fixed_scale_cleanup_accepts_points_rounded_outside_input_bounds() {
+    let square = [[0.0_f32, 0.0], [3.5, 0.0], [3.5, 3.5], [0.0, 3.5]];
+    let mut overlay = FloatOverlay::<[f32; 2]>::new(0);
+    let style = OutlineStyle::new(0.0);
+    let shapes = overlay.outline_fixed_scale(&square, &style, 1.0).unwrap();
+    assert!(shapes[0][0].contains(&[-0.25, 3.75]));
+    let mut output = FloatFlatContoursBuffer::default();
+    overlay
+        .outline_fixed_scale_into(&square, &style, 1.0, &mut output)
+        .unwrap();
+    assert_eq!(output.to_contours(), shapes[0]);
+}

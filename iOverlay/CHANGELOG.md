@@ -3,7 +3,7 @@
 ### Added
 
 - `Overlay::outline`, `Overlay::stroke`, and `Overlay::variable_stroke` let you reuse one `Overlay` instance for integer geometry. Their `*_into` variants also reuse the output `FlatContoursBuffer`.
-- `FloatOverlay::new` creates a reusable overlay for floating-point geometry. Its `outline`, `stroke`, and `variable_stroke` methods select a scale for each call. Their `*_into` variants reuse a `FloatFlatContoursBuffer`.
+- `FloatOverlay::new` creates a reusable overlay for floating-point geometry. Use `outline`, `stroke`, and `variable_stroke` for automatic scaling or pass a scale to their `*_fixed_scale` variants. Both support `*_into` methods that reuse a `FloatFlatContoursBuffer`.
 
 ### Changed
 
@@ -13,6 +13,7 @@
 ### Fixed
 
 - `FloatOverlay` now preserves the original `min_output_area` when the scale changes, including after `new_empty`.
+- Cleaning `FloatOverlay` results in debug builds no longer panics when rounding to a coarse grid moves points outside the input bounds.
 
 ## [9.3.0] - 2026-12-07
 

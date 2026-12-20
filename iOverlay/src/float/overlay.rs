@@ -18,12 +18,11 @@ use i_float::float::rect::FloatRect;
 use i_float::int::number::int::IntNumber;
 use i_float::int::number::uint::UIntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
+use i_float::int::point::IntPoint;
 use i_shape::base::data::Shapes;
 use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::flat::float::FloatFlatContoursBuffer;
 use i_shape::float::adapter::ShapesToFloat;
-use i_shape::float::despike::DeSpikeContour;
-use i_shape::float::simple::SimplifyContour;
 use i_shape::int::despike::DeSpike;
 use i_shape::int::simple::Simplify;
 
@@ -370,15 +369,21 @@ where
     /// particularly for complex or resource-intensive geometries.
     #[inline]
     pub fn overlay(&mut self, overlay_rule: OverlayRule, fill_rule: FillRule) -> Shapes<P> {
-        let preserve_output_collinear = self.overlay.options.preserve_output_collinear;
-        let shapes = self.overlay.overlay(overlay_rule, fill_rule);
-        let mut float = shapes.to_float(&self.adapter);
+        let mut shapes = self.overlay.overlay(overlay_rule, fill_rule);
+        let float = shapes.to_float(&self.adapter);
 
         if self.options.clean_result {
-            if preserve_output_collinear {
-                float.despike_contour(&self.adapter);
+            let points = shapes.iter_mut().flatten().flatten();
+            for (point, rounded) in points.zip(float.iter().flatten().flatten()) {
+                *point = Self::output_point_to_int(&self.adapter, rounded);
+            }
+            let changed = if self.options.preserve_output_collinear {
+                shapes.remove_spikes()
             } else {
-                float.simplify_contour(&self.adapter);
+                shapes.simplify_contour()
+            };
+            if changed {
+                return shapes.to_float(&self.adapter);
             }
         }
 
@@ -436,6 +441,15 @@ where
         output.set_with_iter(iter, &self.int_output.ranges);
     }
 
+    #[inline]
+    fn output_point_to_int(adapter: &FloatPointAdapter<P, I>, point: &P) -> IntPoint<I> {
+        let origin = adapter.offset();
+        IntPoint::new(
+            adapter.round_len_to_int(point.x() - origin.x()),
+            adapter.round_len_to_int(point.y() - origin.y()),
+        )
+    }
+
     fn clean_flat_contours(&mut self, output: &FloatFlatContoursBuffer<P>) -> bool {
         let contour = &mut self.overlay.boolean_buffer.get_or_insert_default().points;
         let mut changed = false;
@@ -445,7 +459,7 @@ where
             contour.extend(
                 output.points[range.clone()]
                     .iter()
-                    .map(|p| self.adapter.float_to_int(p)),
+                    .map(|p| Self::output_point_to_int(&self.adapter, p)),
             );
             changed |= if self.options.preserve_output_collinear {
                 contour.remove_spikes()

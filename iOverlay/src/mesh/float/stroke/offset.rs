@@ -391,10 +391,12 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_stroke(self, &style, is_closed_path, Some(scale))?;
-        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).stroke_fixed_scale(
+            self,
+            &style,
+            is_closed_path,
+            scale,
+        )
     }
 
     fn stroke_custom_fixed_scale_into_as<I>(
@@ -408,11 +410,13 @@ where
     where
         I: OverlayInt + 'static,
     {
-        FixedScaleOverlayError::validate_scale(scale)?;
-        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
-        overlay.build_stroke(self, &style, is_closed_path, Some(scale))?;
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
-        Ok(())
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).stroke_fixed_scale_into(
+            self,
+            &style,
+            is_closed_path,
+            scale,
+            output,
+        )
     }
 }
 
@@ -442,6 +446,32 @@ where
         self.build_stroke(source, style, closed, None)
             .expect("Invalid offset bounds");
         self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
+    }
+
+    pub fn stroke_fixed_scale<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &StrokeStyle<P>,
+        closed: bool,
+        scale: P::Scalar,
+    ) -> Result<Shapes<P>, FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_stroke(source, style, closed, Some(scale))?;
+        Ok(self.overlay(OverlayRule::Subject, FillRule::Positive))
+    }
+
+    pub fn stroke_fixed_scale_into<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &StrokeStyle<P>,
+        closed: bool,
+        scale: P::Scalar,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_stroke(source, style, closed, Some(scale))?;
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
+        Ok(())
     }
 
     fn build_stroke<S: ShapeResource<P> + ?Sized>(
