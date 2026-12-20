@@ -6,3 +6,4 @@ mod cap;
 pub mod offset;
 mod overlay;
 mod section;
+mod segments_iter;
