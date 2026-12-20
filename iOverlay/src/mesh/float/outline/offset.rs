@@ -1,10 +1,10 @@
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
+use crate::core::overlay::Overlay;
 use crate::core::overlay_rule::OverlayRule;
 use crate::float::overlay::OverlayOptions;
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::OutlineStyle;
-use crate::mesh::int::outline::BuildOutlineOverlay;
 use crate::mesh::int::style::IntOutlineStyle;
 use alloc::vec;
 use i_float::adapter::FloatPointAdapter;
@@ -435,13 +435,23 @@ where
         }
     }
 
+    fn build_overlay<S: ShapeResource<P>>(
+        &self,
+        source: &S,
+        options: OverlayOptions<P::Scalar, I>,
+        contours: &mut FlatContoursBuffer<I>,
+    ) -> Overlay<I> {
+        let paths = source.iter_int_paths(&self.adapter);
+        let mut overlay = Overlay::new_custom(0, options.int_with_adapter(&self.adapter), Default::default());
+        overlay.build_outline_iter(paths, &self.int_style(), contours);
+        overlay
+    }
+
     fn build<S: ShapeResource<P>>(self, source: &S, options: OverlayOptions<P::Scalar, I>) -> Shapes<P> {
         let preserve_output_collinear = options.preserve_output_collinear;
         let clean_result = options.clean_result;
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-        let shapes = iter_int_paths
-            .build_overlay(&self.int_style(), options.int_with_adapter(&self.adapter))
-            .overlay(OverlayRule::Subject, FillRule::Positive);
+        let mut overlay = self.build_overlay(source, options, &mut FlatContoursBuffer::default());
+        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
 
         if clean_result {
             let mut float = shapes.to_float(&self.adapter);
@@ -464,11 +474,9 @@ where
     ) {
         let preserve_output_collinear = options.preserve_output_collinear;
         let clean_result = options.clean_result;
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-        let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        iter_int_paths
-            .build_overlay(&self.int_style(), options.int_with_adapter(&self.adapter))
-            .overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
+        let mut int_output = FlatContoursBuffer::default();
+        let mut overlay = self.build_overlay(source, options, &mut int_output);
+        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
         let iter = int_output.points.iter().map(|p| self.adapter.int_to_float(p));
         output.set_with_iter(iter, &int_output.ranges);
 

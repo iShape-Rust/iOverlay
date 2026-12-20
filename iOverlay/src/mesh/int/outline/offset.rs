@@ -1,10 +1,7 @@
 //! Integer outline construction used directly and by the float adapter.
 use super::bounds::OutlineBounds;
-use super::build::BuildOutlineOverlay;
-use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
-use crate::core::overlay::IntOverlayOptions;
-use crate::core::overlay_rule::OverlayRule;
+use crate::core::overlay::{IntOverlayOptions, Overlay};
 use crate::mesh::int::style::IntOutlineStyle;
 use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::int::shape::IntShapes;
@@ -41,6 +38,7 @@ impl core::error::Error for IntOutlineError {}
 ///
 /// Construction arithmetic is selected by [`IntOutlineStyle::math`].
 /// Integer math is deterministic; float math may produce different rounded vertices.
+/// For repeated calls, use [`Overlay::outline`] or [`Overlay::outline_into`] to reuse internal buffers.
 ///
 /// ```
 /// use i_overlay::i_float::int::point::IntPoint;
@@ -70,11 +68,13 @@ pub trait IntOutlineOffset<I: OverlayInt>: IntShapeResource<I> {
         self.validate_outline_bounds(style)
     }
 
+    /// Offsets the contours and merges them into shapes using the default overlay options.
     fn outline(&self, style: &IntOutlineStyle<I>) -> Result<IntShapes<I>, IntOutlineError> {
         self.outline_custom(style, Default::default())
     }
 
-    /// Replaces output on success, including an empty result. Errors leave it unchanged.
+    /// Writes the contours of [`Self::outline`] into a reusable flat buffer.
+    /// An empty result clears `output`. Errors leave it unchanged.
     fn outline_into(
         &self,
         style: &IntOutlineStyle<I>,
@@ -83,31 +83,27 @@ pub trait IntOutlineOffset<I: OverlayInt>: IntShapeResource<I> {
         self.outline_custom_into(style, Default::default(), output)
     }
 
+    /// Applies [`Self::outline`] with custom overlay options.
+    /// The minimum output area applies after the contours have been merged.
     fn outline_custom(
         &self,
         style: &IntOutlineStyle<I>,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> Result<IntShapes<I>, IntOutlineError> {
-        let mut overlay = self
-            .iter_paths()
-            .map(|path| path.iter().copied())
-            .build_overlay(style, options);
-        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        Ok(overlay.outline(self, style))
     }
 
-    /// Replaces output on success; errors leave it unchanged.
-    /// Area filtering is applied after contour union.
+    /// Writes the contours of [`Self::outline_custom`] into a reusable flat buffer.
+    /// An empty result clears `output`. Errors leave it unchanged.
     fn outline_custom_into(
         &self,
         style: &IntOutlineStyle<I>,
         options: IntOverlayOptions<I::WideUInt>,
         output: &mut FlatContoursBuffer<I>,
     ) -> Result<(), IntOutlineError> {
-        let mut overlay = self
-            .iter_paths()
-            .map(|path| path.iter().copied())
-            .build_overlay(style, options);
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        overlay.outline_into(self, style, output);
         Ok(())
     }
 }

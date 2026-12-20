@@ -1,7 +1,8 @@
 use i_float::int::point::IntPoint;
-use i_overlay::core::overlay::{ContourDirection, IntOverlayOptions};
+use i_overlay::core::overlay::{ContourDirection, IntOverlayOptions, Overlay};
+use i_overlay::core::solver::Solver;
 use i_overlay::mesh::int::outline::offset::{IntOutlineError, IntOutlineOffset};
-use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
+use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle, IntStrokeStyle};
 use i_shape::flat::buffer::{FlatContoursBuffer, FlatShapesBuffer};
 use i_shape::int::area::Area;
 use i_shape::int::shape::IntShapes;
@@ -99,6 +100,55 @@ fn area_filter_runs_after_union() {
     assert_eq!(source.outline_custom(&style, options).unwrap(), expected);
     options.min_output_area = 13 * 1024 * 1024;
     assert!(source.outline_custom(&style, options).unwrap().is_empty());
+}
+
+#[test]
+fn overlay_outline_and_stroke_share_buffers_and_keep_settings() {
+    let source = [rectangle(0, 0, 4096, 2048), rectangle(2048, 0, 6144, 2048)];
+    let style = IntOutlineStyle::new(0);
+    let mut overlay = Overlay::new(0);
+    overlay.solver = Solver::TREE;
+    overlay.options.output_direction = ContourDirection::Clockwise;
+    overlay.options.min_output_area = 10 * 1024 * 1024;
+
+    let shapes = overlay.outline(&source, &style);
+    assert_eq!(shapes.area(), -12 * 1024 * 1024);
+
+    let line = [IntPoint::new(0, -4096), IntPoint::new(8192, -4096)];
+    let mut output = FlatContoursBuffer::default();
+    overlay.stroke_into(&line, &IntStrokeStyle::new(2048), false, &mut output);
+    assert!(!output.is_empty());
+    overlay.outline_into(&source, &style, &mut output);
+    assert_eq!(output.to_contours(), shapes[0]);
+
+    assert!(overlay.outline(&source[0], &style).is_empty());
+    assert_eq!(overlay.options.output_direction, ContourDirection::Clockwise);
+    assert_eq!(overlay.options.min_output_area, 10 * 1024 * 1024);
+    assert_eq!(overlay.solver.strategy, Solver::TREE.strategy);
+}
+
+#[test]
+fn overlay_outline_into_reuses_output_after_empty_and_collapsed_contours() {
+    let square = rectangle(0, 0, 8192, 8192);
+    let mut hole = rectangle(2048, 2048, 6144, 6144);
+    hole.reverse();
+    let source = [square, hole];
+    let style = IntOutlineStyle::new(1024);
+    let mut overlay = Overlay::new(0);
+    let mut output = FlatContoursBuffer::default();
+    overlay.outline_into(&source, &style, &mut output);
+    assert_eq!(output.ranges.len(), 2);
+    let expected = output.clone();
+    let capacity = output.points.capacity();
+
+    let empty: &[IntPoint] = &[];
+    overlay.outline_into(empty, &style, &mut output);
+    assert!(output.points.is_empty() && output.ranges.is_empty());
+    overlay.outline_into(&source, &style, &mut output);
+    assert_eq!(output, expected);
+    overlay.outline_into(&source[0], &IntOutlineStyle::new(-4096), &mut output);
+    assert!(output.points.is_empty() && output.ranges.is_empty());
+    assert_eq!(output.points.capacity(), capacity);
 }
 
 #[test]
