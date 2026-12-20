@@ -1,10 +1,10 @@
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
+use crate::core::overlay::Overlay;
 use crate::core::overlay_rule::OverlayRule;
 use crate::float::overlay::OverlayOptions;
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::StrokeStyle;
-use crate::mesh::int::stroke::build_stroke_overlay_iter_into;
 use alloc::vec;
 use i_float::adapter::FloatPointAdapter;
 use i_float::float::compatible::FloatPointCompatible;
@@ -20,7 +20,6 @@ use i_shape::float::adapter::{ResourceToIntIter, ShapesToFloat};
 use i_shape::float::despike::DeSpikeContour;
 use i_shape::float::simple::SimplifyContour;
 use i_shape::source::float::resource::ShapeResource;
-use crate::core::overlay::Overlay;
 
 /// Trait for generating stroke outlines from float paths.
 ///
@@ -468,6 +467,19 @@ where
         Ok(())
     }
 
+    fn build_overlay<S: ShapeResource<P>>(
+        &self,
+        source: &S,
+        is_closed_path: bool,
+        options: OverlayOptions<P::Scalar, I>,
+    ) -> Overlay<I> {
+        let paths = source.iter_int_paths(&self.adapter);
+        let style = self.style.to_int(&self.adapter);
+        let mut overlay = Overlay::new_custom(0, options.int_with_adapter(&self.adapter), Default::default());
+        overlay.build_stroke_iter(paths, &style, is_closed_path);
+        overlay
+    }
+
     fn build<S: ShapeResource<P>>(
         self,
         source: &S,
@@ -480,16 +492,7 @@ where
             return vec![];
         }
 
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-
-        let style = self.style.to_int(&self.adapter);
-        let mut overlay = Overlay::new_custom(100, options.int_with_adapter(&self.adapter), Default::default());
-        build_stroke_overlay_iter_into(
-            iter_int_paths,
-            &style,
-            is_closed_path,
-            &mut overlay,
-        );
+        let mut overlay = self.build_overlay(source, is_closed_path, options);
         let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
         let mut float = shapes.to_float(&self.adapter);
 
@@ -518,18 +521,8 @@ where
             return;
         }
 
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-
-        let style = self.style.to_int(&self.adapter);
-        let mut overlay = Overlay::new_custom(100, options.int_with_adapter(&self.adapter), Default::default());
+        let mut overlay = self.build_overlay(source, is_closed_path, options);
         let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        build_stroke_overlay_iter_into(
-            iter_int_paths,
-            &style,
-            is_closed_path,
-            &mut overlay,
-        );
-
         overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
 
         let iter = int_output.points.iter().map(|p| self.adapter.int_to_float(p));

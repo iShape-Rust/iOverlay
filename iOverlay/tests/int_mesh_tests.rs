@@ -1,4 +1,5 @@
 use i_float::int::{angle::Angle, point::IntPoint};
+use i_overlay::core::{overlay::Overlay, solver::Solver};
 use i_overlay::mesh::int::{
     arc::ArcOptions,
     outline::offset::IntOutlineOffset,
@@ -105,6 +106,56 @@ fn integer_strokes_preserve_precision_above_f64_exact_integers() {
         variable.variable_stroke(Default::default()).unwrap(),
         undo(shifted.variable_stroke(Default::default()).unwrap())
     );
+}
+
+#[test]
+fn overlay_stroke_replaces_geometry_and_keeps_settings() {
+    let square = [
+        IntPoint::new(0, 0),
+        IntPoint::new(8192, 0),
+        IntPoint::new(8192, 8192),
+        IntPoint::new(0, 8192),
+    ];
+    let path = [IntPoint::new(0, -4096), IntPoint::new(8192, -4096)];
+    let style = IntStrokeStyle::new(1024);
+    let mut overlay = Overlay::<i32>::from_subj(&square);
+    overlay.solver = Solver::LIST;
+    overlay.options.min_output_area = 1_000_000;
+
+    let shapes = overlay.stroke(&path, &style, false);
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes.area(), 8192 * 1024);
+    let ring = overlay.stroke(&square, &style, true);
+    assert_eq!(ring.len(), 1);
+    assert_eq!(ring[0].len(), 2);
+
+    let short = [IntPoint::new(0, 0), IntPoint::new(256, 0)];
+    assert!(overlay.stroke(&short, &style, false).is_empty());
+    assert_eq!(overlay.options.min_output_area, 1_000_000);
+    assert_eq!(overlay.solver.strategy, Solver::LIST.strategy);
+}
+
+#[test]
+fn overlay_stroke_into_reuses_output_and_clears_empty_results() {
+    let path = [IntPoint::new(0, 0), IntPoint::new(8192, 0)];
+    let style = IntStrokeStyle::new(1024);
+    let mut overlay = Overlay::new(0);
+    let mut output = FlatContoursBuffer::default();
+    overlay.stroke_into(&path, &style, false, &mut output);
+    assert_eq!(output.ranges.len(), 1);
+    assert_eq!(output.ranges[0], 0..4);
+    let capacity = output.points.capacity();
+
+    let empty: &[IntPoint] = &[];
+    overlay.stroke_into(empty, &style, false, &mut output);
+    assert!(output.points.is_empty() && output.ranges.is_empty());
+    assert_eq!(output.points.capacity(), capacity);
+
+    overlay.stroke_into(&path, &style, false, &mut output);
+    assert_eq!(output.ranges.len(), 1);
+    assert_eq!(output.ranges[0], 0..4);
+    overlay.stroke_into(&path, &IntStrokeStyle::new(2), false, &mut output);
+    assert!(output.points.is_empty() && output.ranges.is_empty());
 }
 
 #[test]

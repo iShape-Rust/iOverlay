@@ -1,10 +1,7 @@
 #[cfg(debug_assertions)]
 use super::bounds::stroke_padding_with_math;
-use super::{builder::StrokeBuilder, offset::IntStrokeOffset};
-use crate::core::{
-    integer::OverlayInt,
-    overlay::Overlay,
-};
+use super::builder::StrokeBuilder;
+use crate::core::{integer::OverlayInt, overlay::Overlay};
 use crate::mesh::int::{
     math::{backend::MeshMath, float::FloatMath, integer::IntegerMath},
     style::IntStrokeStyle,
@@ -14,72 +11,42 @@ use i_float::int::point::IntPoint;
 #[cfg(debug_assertions)]
 use i_float::int::rect::IntRect;
 
-pub(super) trait BuildStrokeOverlay<I: OverlayInt>: IntStrokeOffset<I> {
-    fn build_stroke_overlay_into(
-        &self,
+impl<I: OverlayInt> Overlay<I> {
+    /// Builds one overlay from paths consumed once, without retaining input points.
+    pub(crate) fn build_stroke_iter(
+        &mut self,
+        paths: impl IntoIterator<Item = impl IntoIterator<Item = IntPoint<I>>>,
         style: &IntStrokeStyle<I>,
         closed: bool,
-        overlay: &mut Overlay<I>,
     ) {
-        build_stroke_overlay_iter_into(
-            self.iter_paths().map(|path| path.iter().copied()),
-            style,
-            closed,
-            overlay,
-        )
-    }
-}
-impl<I: OverlayInt, S: IntStrokeOffset<I> + ?Sized> BuildStrokeOverlay<I> for S {}
-
-/// Builds one overlay from paths consumed once, without retaining input points.
-pub(crate) fn build_stroke_overlay_iter_into<I, Paths, Path>(
-    paths: Paths,
-    style: &IntStrokeStyle<I>,
-    closed: bool,
-    overlay: &mut Overlay<I>,
-)
-where
-    I: OverlayInt,
-    Paths: IntoIterator<Item = Path>,
-    Path: IntoIterator<Item = IntPoint<I>>,
-{
-    match style.math {
-        MathMode::Integer => {
-            build_stroke_overlay_with_math_into::<I, IntegerMath, _, _>(paths, style, closed, overlay)
-        }
-        MathMode::Float => {
-            build_stroke_overlay_with_math_into::<I, FloatMath, _, _>(paths, style, closed, overlay)
+        self.clear();
+        match style.math {
+            MathMode::Integer => self.build_stroke_with_math::<IntegerMath>(paths, style, closed),
+            MathMode::Float => self.build_stroke_with_math::<FloatMath>(paths, style, closed),
         }
     }
-}
 
-fn build_stroke_overlay_with_math_into<I, M, Paths, Path>(
-    paths: Paths,
-    style: &IntStrokeStyle<I>,
-    closed: bool,
-    overlay: &mut Overlay<I>,
-)
-where
-    I: OverlayInt,
-    M: MeshMath<I>,
-    Paths: IntoIterator<Item = Path>,
-    Path: IntoIterator<Item = IntPoint<I>>,
-{
-    let mut builder = StrokeBuilder::<I, M>::new(style);
-    overlay.clear();
-    #[cfg(debug_assertions)]
-    let padding = stroke_padding_with_math::<I, M>(style);
-    for path in paths {
+    fn build_stroke_with_math<M: MeshMath<I>>(
+        &mut self,
+        paths: impl IntoIterator<Item = impl IntoIterator<Item = IntPoint<I>>>,
+        style: &IntStrokeStyle<I>,
+        closed: bool,
+    ) {
+        let mut builder = StrokeBuilder::<I, M>::new(style);
         #[cfg(debug_assertions)]
-        let path = path.into_iter().inspect(|point| {
-            // Checking each expanded point is equivalent to checking the expanded
-            // input rectangle, and happens before the point enters geometry math.
-            debug_assert!(
-                crate::mesh::int::bounds::expanded_is_safe(IntRect::with_point(*point), padding),
-                "stroke bounds exceed the safe coordinate range"
-            );
-        });
-        builder.build(path, closed, &mut overlay.segments);
+        let padding = stroke_padding_with_math::<I, M>(style);
+        for path in paths {
+            #[cfg(debug_assertions)]
+            let path = path.into_iter().inspect(|point| {
+                // Checking each expanded point is equivalent to checking the expanded
+                // input rectangle, and happens before the point enters geometry math.
+                debug_assert!(
+                    crate::mesh::int::bounds::expanded_is_safe(IntRect::with_point(*point), padding),
+                    "stroke bounds exceed the safe coordinate range"
+                );
+            });
+            builder.build(path, closed, &mut self.segments);
+        }
     }
 }
 
@@ -87,9 +54,36 @@ where
 mod tests {
     use super::*;
     use crate::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
+    use crate::mesh::int::stroke::offset::IntStrokeOffset;
+    use crate::mesh::int::style::{IntLineCap, IntLineJoin};
     use alloc::vec;
     use alloc::vec::Vec;
     use core::cell::Cell;
+
+    #[test]
+    fn stroke_reserves_space_for_inner_corner_splits() {
+        let path = [
+            IntPoint::new(0, 0),
+            IntPoint::new(8192, 0),
+            IntPoint::new(8192, 0),
+            IntPoint::new(8192, 8192),
+            IntPoint::new(0, 8192),
+        ];
+        let round = IntStrokeStyle::new(1024)
+            .line_join(IntLineJoin::Round(Default::default()))
+            .start_cap(IntLineCap::Round(Default::default()))
+            .end_cap(IntLineCap::Square);
+        for style in [IntStrokeStyle::new(1024), round] {
+            for closed in [false, true] {
+                let mut overlay = Overlay::new(0);
+                overlay.build_stroke_iter([path], &style, closed);
+                let capacity = overlay.segments.capacity();
+                let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
+                assert_eq!(shapes.len(), 1);
+                assert_eq!(overlay.segments.capacity(), capacity);
+            }
+        }
+    }
 
     #[test]
     fn one_pass_paths_match_resource_strokes() {
@@ -125,7 +119,7 @@ mod tests {
                         Some(point)
                     })
                 });
-                build_stroke_overlay_iter_into(iter, &style, closed, &mut overlay);
+                overlay.build_stroke_iter(iter, &style, closed);
                 let actual = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
                 assert_eq!(actual, expected);
                 assert_eq!(visited.get(), paths.iter().map(Vec::len).sum::<usize>());
@@ -139,7 +133,7 @@ mod tests {
     fn iterator_checks_range_before_building_section() {
         let mut overlay = Overlay::new(8);
         let paths = [[IntPoint::new(0, 0), IntPoint::new(i32::MAX, 0)]];
-        build_stroke_overlay_iter_into(paths, &IntStrokeStyle::new(1024), false, &mut overlay);
+        overlay.build_stroke_iter(paths, &IntStrokeStyle::new(1024), false);
     }
 
     #[cfg(debug_assertions)]
@@ -148,6 +142,6 @@ mod tests {
     fn zero_radius_still_checks_range() {
         let paths = [[IntPoint::new(i32::MAX, 0)]];
         let mut overlay = Overlay::new(8);
-        build_stroke_overlay_iter_into(paths, &IntStrokeStyle::new(0), false, &mut overlay);
+        overlay.build_stroke_iter(paths, &IntStrokeStyle::new(0), false);
     }
 }
