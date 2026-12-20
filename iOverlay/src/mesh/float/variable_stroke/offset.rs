@@ -1,6 +1,6 @@
 use crate::core::integer::OverlayInt;
-use crate::core::{fill_rule::FillRule, overlay::Overlay, overlay_rule::OverlayRule};
-use crate::float::overlay::OverlayOptions;
+use crate::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
+use crate::float::overlay::{FloatOverlay, OverlayOptions};
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::angle_from_radians;
 use crate::mesh::float::variable_stroke::resource::VariableStrokeSource;
@@ -8,20 +8,13 @@ use crate::mesh::float::variable_stroke::style::VariableStrokeStyle;
 #[cfg(feature = "variable_stroke_debug")]
 use crate::mesh::int::variable_stroke::debug::IntVariableStrokeDebugEdge;
 use crate::mesh::int::variable_stroke::{IntStrokeVertex, IntVariableStrokeStyle};
-use alloc::vec;
-use i_float::adapter::FloatPointAdapter;
 use i_float::float::compatible::FloatPointCompatible;
 use i_float::float::number::FloatNumber;
-use i_float::float::rect::{FloatRect, FloatRectError};
-use i_float::int::number::int::IntNumber;
+use i_float::float::rect::FloatRect;
 use i_float::int::number::uint::UIntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
 use i_shape::base::data::Shapes;
-use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::flat::float::FloatFlatContoursBuffer;
-use i_shape::float::adapter::ShapesToFloat;
-use i_shape::float::despike::DeSpikeContour;
-use i_shape::float::simple::SimplifyContour;
 
 #[cfg(feature = "variable_stroke_debug")]
 use crate::mesh::float::variable_stroke::VariableStrokeDebugResult;
@@ -121,10 +114,7 @@ where
     where
         I: OverlayInt + 'static,
     {
-        match VariableStrokeSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            Some(solver) => solver.build(self, options),
-            None => vec![],
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).variable_stroke(self, style)
     }
 
     fn variable_stroke_custom_into_as<I>(
@@ -135,10 +125,8 @@ where
     ) where
         I: OverlayInt + 'static,
     {
-        match VariableStrokeSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            Some(solver) => solver.build_into(self, options, output),
-            None => output.clear_and_reserve(0, 0),
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .variable_stroke_into(self, style, output)
     }
 
     fn variable_stroke_fixed_scale_as<I>(
@@ -174,12 +162,15 @@ where
         I: OverlayInt + 'static,
     {
         FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match VariableStrokeSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => return Ok(vec![]),
-        };
-        solver.apply_scale(scale)?;
-        Ok(solver.build(self, options))
+        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
+        overlay.build_variable_stroke(
+            self,
+            style,
+            Some(scale),
+            #[cfg(feature = "variable_stroke_debug")]
+            None,
+        )?;
+        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
     }
 
     fn variable_stroke_custom_fixed_scale_into_as<I>(
@@ -193,15 +184,15 @@ where
         I: OverlayInt + 'static,
     {
         FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match VariableStrokeSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => {
-                output.clear_and_reserve(0, 0);
-                return Ok(());
-            }
-        };
-        solver.apply_scale(scale)?;
-        solver.build_into(self, options, output);
+        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
+        overlay.build_variable_stroke(
+            self,
+            style,
+            Some(scale),
+            #[cfg(feature = "variable_stroke_debug")]
+            None,
+        )?;
+        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
         Ok(())
     }
 }
@@ -221,13 +212,25 @@ where
     P: FloatPointCompatible + 'static,
 {
     fn variable_stroke_debug(&self, style: VariableStrokeStyle<P::Scalar>) -> VariableStrokeDebugResult<P> {
-        match VariableStrokeSolver::<P, i32>::prepare(self, style).expect("Invalid offset bounds") {
-            Some(solver) => solver.build_debug(self, Default::default()),
-            None => VariableStrokeDebugResult {
-                edges: vec![],
-                shapes: vec![],
-            },
-        }
+        let mut overlay = FloatOverlay::<P>::new(0);
+        let mut edges = alloc::vec::Vec::new();
+        overlay
+            .build_variable_stroke(self, style, None, Some(&mut edges))
+            .expect("Invalid offset bounds");
+        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
+        let edges = edges
+            .into_iter()
+            .map(
+                |edge| crate::mesh::float::variable_stroke::VariableStrokeDebugEdge {
+                    a: overlay.adapter.int_to_float(&edge.a),
+                    b: overlay.adapter.int_to_float(&edge.b),
+                    kind: edge.kind,
+                    path_index: edge.path_index,
+                    order: edge.order,
+                },
+            )
+            .collect();
+        VariableStrokeDebugResult { edges, shapes }
     }
 }
 
@@ -239,31 +242,58 @@ where
 {
 }
 
-struct VariableStrokeSolver<P: FloatPointCompatible, I: IntNumber> {
-    max_radius: P::Scalar,
-    style: VariableStrokeStyle<P::Scalar>,
-    adapter: FloatPointAdapter<P, I>,
-}
-
-impl<P, I> VariableStrokeSolver<P, I>
+impl<P, I> FloatOverlay<P, I>
 where
-    P: FloatPointCompatible + 'static,
-    I: OverlayInt + 'static,
+    P: FloatPointCompatible,
+    I: OverlayInt,
 {
-    fn prepare<S: VariableStrokeSource<P> + ?Sized>(
+    pub fn variable_stroke<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
         source: &S,
         style: VariableStrokeStyle<P::Scalar>,
-    ) -> Result<Option<Self>, FloatRectError> {
+    ) -> Shapes<P> {
+        self.build_variable_stroke(
+            source,
+            style,
+            None,
+            #[cfg(feature = "variable_stroke_debug")]
+            None,
+        )
+        .expect("Invalid offset bounds");
+        self.overlay(OverlayRule::Subject, FillRule::Positive)
+    }
+
+    pub fn variable_stroke_into<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: VariableStrokeStyle<P::Scalar>,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) {
+        self.build_variable_stroke(
+            source,
+            style,
+            None,
+            #[cfg(feature = "variable_stroke_debug")]
+            None,
+        )
+        .expect("Invalid offset bounds");
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
+    }
+
+    fn build_variable_stroke<S: VariableStrokeSource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: VariableStrokeStyle<P::Scalar>,
+        scale: Option<P::Scalar>,
+        #[cfg(feature = "variable_stroke_debug")] edges: Option<
+            &mut alloc::vec::Vec<IntVariableStrokeDebugEdge<I>>,
+        >,
+    ) -> Result<(), FixedScaleOverlayError> {
         let mut max_radius = P::Scalar::ZERO;
-        let mut paths_count = 0;
         let mut points_count = 0;
         let mut rect: Option<FloatRect<P::Scalar>> = None;
 
         for path in source.iter_variable_paths() {
-            if path.is_empty() {
-                continue;
-            }
-            paths_count += 1;
             points_count += path.len();
             for vertex in path {
                 max_radius = max_radius.max(vertex.radius());
@@ -275,179 +305,39 @@ where
             }
         }
 
-        if paths_count == 0 || points_count < 2 || max_radius <= P::Scalar::ZERO {
-            return Ok(None);
+        let Some(mut rect) = rect.filter(|_| points_count >= 2 && max_radius > P::Scalar::ZERO) else {
+            self.clear();
+            return Ok(());
+        };
+        rect.add_offset(P::Scalar::from_float(1.1) * max_radius)?;
+        self.update_mesh_adapter(rect, scale)?;
+        if self.adapter.round_len_to_int(max_radius).to_wide().unsigned_abs() <= I::WideUInt::ONE {
+            self.clear();
+            return Ok(());
         }
 
         let style = style.normalized();
-        let Some(mut rect) = rect else {
-            return Ok(None);
-        };
-        rect.add_offset(P::Scalar::from_float(1.1) * max_radius)?;
-        let adapter = FloatPointAdapter::<P, I>::new_conservative(rect);
-
-        Ok(Some(Self {
-            max_radius,
-            style,
-            adapter,
-        }))
-    }
-
-    fn apply_scale(&mut self, scale: P::Scalar) -> Result<(), FixedScaleOverlayError> {
-        self.adapter = FloatPointAdapter::try_with_scale_conservative(*self.adapter.rect(), scale)?;
-        Ok(())
-    }
-
-    fn int_style(&self) -> IntVariableStrokeStyle {
-        IntVariableStrokeStyle {
-            math: self.style.math,
+        let style = IntVariableStrokeStyle {
+            math: style.math,
             arc: crate::mesh::int::arc::ArcOptions {
-                max_step: angle_from_radians(self.style.round_angle),
+                max_step: angle_from_radians(style.round_angle),
                 ..Default::default()
             },
-        }
-    }
-    fn int_paths<'a, S: VariableStrokeSource<P> + ?Sized>(
-        &'a self,
-        source: &'a S,
-    ) -> impl Iterator<Item = impl Iterator<Item = IntStrokeVertex<I>> + 'a> + 'a {
-        source.iter_variable_paths().map(|path| {
+        };
+        let adapter = &self.adapter;
+        let paths = source.iter_variable_paths().map(|path| {
             path.iter().map(|v| {
-                let radius = self.adapter.round_len_to_int(v.radius()).to_wide();
-                IntStrokeVertex::new(self.adapter.float_to_int(&v.point), I::from_wide(radius + radius))
+                let radius = adapter.round_len_to_int(v.radius()).to_wide();
+                IntStrokeVertex::new(adapter.float_to_int(&v.point), I::from_wide(radius + radius))
             })
-        })
-    }
-
-    fn build_overlay<S: VariableStrokeSource<P> + ?Sized>(
-        &self,
-        source: &S,
-        options: OverlayOptions<P::Scalar, I>,
-        #[cfg(feature = "variable_stroke_debug")] edges: Option<
-            &mut alloc::vec::Vec<IntVariableStrokeDebugEdge<I>>,
-        >,
-    ) -> Overlay<I> {
-        let mut overlay = Overlay::new_custom(0, options.int_with_adapter(&self.adapter), Default::default());
-        overlay.build_variable_stroke_iter(
-            self.int_paths(source),
-            self.int_style(),
+        });
+        self.overlay.build_variable_stroke_iter(
+            paths,
+            style,
             #[cfg(feature = "variable_stroke_debug")]
             edges,
         );
-        overlay
-    }
-
-    fn build<S: VariableStrokeSource<P> + ?Sized>(
-        self,
-        source: &S,
-        options: OverlayOptions<P::Scalar, I>,
-    ) -> Shapes<P> {
-        if self.radius_is_too_small() {
-            return vec![];
-        }
-
-        let mut overlay = self.build_overlay(
-            source,
-            options,
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        );
-        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
-        let mut float = shapes.to_float(&self.adapter);
-
-        if options.clean_result {
-            if options.preserve_output_collinear {
-                float.despike_contour(&self.adapter);
-            } else {
-                float.simplify_contour(&self.adapter);
-            }
-        }
-        float
-    }
-
-    fn build_into<S: VariableStrokeSource<P> + ?Sized>(
-        self,
-        source: &S,
-        options: OverlayOptions<P::Scalar, I>,
-        output: &mut FloatFlatContoursBuffer<P>,
-    ) {
-        if self.radius_is_too_small() {
-            output.clear_and_reserve(0, 0);
-            return;
-        }
-
-        let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        let mut overlay = self.build_overlay(
-            source,
-            options,
-            #[cfg(feature = "variable_stroke_debug")]
-            None,
-        );
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
-
-        let iter = int_output
-            .points
-            .iter()
-            .map(|point| self.adapter.int_to_float(point));
-        output.set_with_iter(iter, &int_output.ranges);
-        if options.clean_result {
-            if options.preserve_output_collinear {
-                output.despike_contour(&self.adapter);
-            } else {
-                output.simplify_contour(&self.adapter);
-            }
-        }
-    }
-
-    #[cfg(feature = "variable_stroke_debug")]
-    fn build_debug<S: VariableStrokeSource<P> + ?Sized>(
-        self,
-        source: &S,
-        options: OverlayOptions<P::Scalar, I>,
-    ) -> VariableStrokeDebugResult<P> {
-        if self.radius_is_too_small() {
-            return VariableStrokeDebugResult {
-                edges: vec![],
-                shapes: vec![],
-            };
-        }
-
-        let mut edges = alloc::vec::Vec::new();
-        let mut overlay = self.build_overlay(source, options, Some(&mut edges));
-        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
-        let edges = edges
-            .into_iter()
-            .map(
-                |edge| crate::mesh::float::variable_stroke::VariableStrokeDebugEdge {
-                    a: self.adapter.int_to_float(&edge.a),
-                    b: self.adapter.int_to_float(&edge.b),
-                    kind: edge.kind,
-                    path_index: edge.path_index,
-                    order: edge.order,
-                },
-            )
-            .collect();
-        let mut shapes = shapes.to_float(&self.adapter);
-
-        if options.clean_result {
-            if options.preserve_output_collinear {
-                shapes.despike_contour(&self.adapter);
-            } else {
-                shapes.simplify_contour(&self.adapter);
-            }
-        }
-
-        VariableStrokeDebugResult { edges, shapes }
-    }
-
-    #[inline]
-    fn radius_is_too_small(&self) -> bool {
-        let radius = self
-            .adapter
-            .round_len_to_int(self.max_radius)
-            .to_wide()
-            .unsigned_abs();
-        radius <= I::WideUInt::ONE
+        Ok(())
     }
 }
 

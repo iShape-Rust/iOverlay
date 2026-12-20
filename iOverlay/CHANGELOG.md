@@ -1,3 +1,19 @@
+## [9.4.0] - 2026-12-20
+
+### Added
+
+- `Overlay::outline`, `Overlay::stroke`, and `Overlay::variable_stroke` let you reuse one `Overlay` instance for integer geometry. Their `*_into` variants also reuse the output `FlatContoursBuffer`.
+- `FloatOverlay::new` creates a reusable overlay for floating-point geometry. Its `outline`, `stroke`, and `variable_stroke` methods select a scale for each call. Their `*_into` variants reuse a `FloatFlatContoursBuffer`.
+
+### Changed
+
+- Repeated buffering and offset operations now require fewer allocations because `Overlay` reuses internal buffers for sorting and contour extraction.
+- `FloatOverlay` reuses its integer contour buffer across mesh and boolean operations.
+
+### Fixed
+
+- `FloatOverlay` now preserves the original `min_output_area` when the scale changes, including after `new_empty`.
+
 ## [9.3.0] - 2026-12-07
 
 ### Added

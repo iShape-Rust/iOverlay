@@ -1,24 +1,17 @@
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
-use crate::core::overlay::Overlay;
 use crate::core::overlay_rule::OverlayRule;
-use crate::float::overlay::OverlayOptions;
+use crate::float::overlay::{FloatOverlay, OverlayOptions};
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::StrokeStyle;
-use alloc::vec;
-use i_float::adapter::FloatPointAdapter;
 use i_float::float::compatible::FloatPointCompatible;
 use i_float::float::number::FloatNumber;
-use i_float::float::rect::{FloatRect, FloatRectError};
-use i_float::int::number::int::IntNumber;
+use i_float::float::rect::FloatRect;
 use i_float::int::number::uint::UIntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
 use i_shape::base::data::Shapes;
-use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::flat::float::FloatFlatContoursBuffer;
-use i_shape::float::adapter::{ResourceToIntIter, ShapesToFloat};
-use i_shape::float::despike::DeSpikeContour;
-use i_shape::float::simple::SimplifyContour;
+use i_shape::float::adapter::ResourceToIntIter;
 use i_shape::source::float::resource::ShapeResource;
 
 /// Trait for generating stroke outlines from float paths.
@@ -343,10 +336,7 @@ where
     where
         I: OverlayInt + 'static,
     {
-        match StrokeSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            Some(solver) => solver.build(self, is_closed_path, options),
-            None => vec![],
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).stroke(self, &style, is_closed_path)
     }
 
     fn stroke_custom_into_as<I>(
@@ -358,10 +348,12 @@ where
     ) where
         I: OverlayInt + 'static,
     {
-        match StrokeSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            Some(solver) => solver.build_into(self, is_closed_path, options, output),
-            None => output.clear_and_reserve(0, 0),
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).stroke_into(
+            self,
+            &style,
+            is_closed_path,
+            output,
+        )
     }
 
     fn stroke_fixed_scale_as<I>(
@@ -400,12 +392,9 @@ where
         I: OverlayInt + 'static,
     {
         FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match StrokeSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => return Ok(vec![]),
-        };
-        solver.apply_scale(scale)?;
-        Ok(solver.build(self, is_closed_path, options))
+        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
+        overlay.build_stroke(self, &style, is_closed_path, Some(scale))?;
+        Ok(overlay.overlay(OverlayRule::Subject, FillRule::Positive))
     }
 
     fn stroke_custom_fixed_scale_into_as<I>(
@@ -420,121 +409,67 @@ where
         I: OverlayInt + 'static,
     {
         FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match StrokeSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => {
-                output.clear_and_reserve(0, 0);
-                return Ok(());
-            }
-        };
-        solver.apply_scale(scale)?;
-        solver.build_into(self, is_closed_path, options, output);
+        let mut overlay = FloatOverlay::<P, I>::new_empty(options, Default::default(), 0);
+        overlay.build_stroke(self, &style, is_closed_path, Some(scale))?;
+        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
         Ok(())
     }
 }
 
-struct StrokeSolver<P: FloatPointCompatible, I: IntNumber> {
-    r: P::Scalar,
-    style: StrokeStyle<P>,
-    adapter: FloatPointAdapter<P, I>,
-}
-
-impl<P, I> StrokeSolver<P, I>
+impl<P, I> FloatOverlay<P, I>
 where
-    P: 'static + FloatPointCompatible,
-    I: OverlayInt + 'static,
+    P: FloatPointCompatible,
+    I: OverlayInt,
 {
-    fn prepare<S: ShapeResource<P>>(
+    pub fn stroke<S: ShapeResource<P> + ?Sized>(
+        &mut self,
         source: &S,
-        style: StrokeStyle<P>,
-    ) -> Result<Option<Self>, FloatRectError> {
-        if source.iter_paths().next().is_none() {
-            return Ok(None);
-        }
-
-        let r = P::Scalar::from_float(0.5 * style.width.to_f64());
-        let a = style.padding();
-
-        let mut rect = FloatRect::with_iter(source.iter_paths().flatten())?.unwrap_or(FloatRect::zero());
-        rect.add_offset(a)?;
-        let adapter = FloatPointAdapter::<P, I>::new_conservative(rect);
-
-        Ok(Some(Self { r, style, adapter }))
-    }
-
-    fn apply_scale(&mut self, scale: P::Scalar) -> Result<(), FixedScaleOverlayError> {
-        self.adapter = FloatPointAdapter::try_with_scale_conservative(*self.adapter.rect(), scale)?;
-        Ok(())
-    }
-
-    fn build_overlay<S: ShapeResource<P>>(
-        &self,
-        source: &S,
-        is_closed_path: bool,
-        options: OverlayOptions<P::Scalar, I>,
-    ) -> Overlay<I> {
-        let paths = source.iter_int_paths(&self.adapter);
-        let style = self.style.to_int(&self.adapter);
-        let mut overlay = Overlay::new_custom(0, options.int_with_adapter(&self.adapter), Default::default());
-        overlay.build_stroke_iter(paths, &style, is_closed_path);
-        overlay
-    }
-
-    fn build<S: ShapeResource<P>>(
-        self,
-        source: &S,
-        is_closed_path: bool,
-        options: OverlayOptions<P::Scalar, I>,
+        style: &StrokeStyle<P>,
+        closed: bool,
     ) -> Shapes<P> {
-        let ir = self.adapter.round_len_to_int(self.r).to_wide().unsigned_abs();
-        if ir <= I::WideUInt::ONE {
-            // offset is too small
-            return vec![];
-        }
-
-        let mut overlay = self.build_overlay(source, is_closed_path, options);
-        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
-        let mut float = shapes.to_float(&self.adapter);
-
-        if options.clean_result {
-            if options.preserve_output_collinear {
-                float.despike_contour(&self.adapter);
-            } else {
-                float.simplify_contour(&self.adapter);
-            }
-        };
-
-        float
+        self.build_stroke(source, style, closed, None)
+            .expect("Invalid offset bounds");
+        self.overlay(OverlayRule::Subject, FillRule::Positive)
     }
 
-    fn build_into<S: ShapeResource<P>>(
-        self,
+    pub fn stroke_into<S: ShapeResource<P> + ?Sized>(
+        &mut self,
         source: &S,
-        is_closed_path: bool,
-        options: OverlayOptions<P::Scalar, I>,
+        style: &StrokeStyle<P>,
+        closed: bool,
         output: &mut FloatFlatContoursBuffer<P>,
     ) {
-        let ir = self.adapter.round_len_to_int(self.r).to_wide().unsigned_abs();
-        if ir <= I::WideUInt::ONE {
-            // offset is too small
-            output.clear_and_reserve(0, 0);
-            return;
+        self.build_stroke(source, style, closed, None)
+            .expect("Invalid offset bounds");
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
+    }
+
+    fn build_stroke<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &StrokeStyle<P>,
+        closed: bool,
+        scale: Option<P::Scalar>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        if source.iter_paths().next().is_none() {
+            self.clear();
+            return Ok(());
         }
 
-        let mut overlay = self.build_overlay(source, is_closed_path, options);
-        let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
+        let mut rect = FloatRect::with_iter(source.iter_paths().flatten())?.unwrap_or(FloatRect::zero());
+        rect.add_offset(style.padding())?;
+        self.update_mesh_adapter(rect, scale)?;
 
-        let iter = int_output.points.iter().map(|p| self.adapter.int_to_float(p));
-        output.set_with_iter(iter, &int_output.ranges);
-
-        if options.clean_result {
-            if options.preserve_output_collinear {
-                output.despike_contour(&self.adapter);
-            } else {
-                output.simplify_contour(&self.adapter);
-            }
+        let r = P::Scalar::from_float(0.5 * style.width.to_f64());
+        if self.adapter.round_len_to_int(r).to_wide().unsigned_abs() <= I::WideUInt::ONE {
+            self.clear();
+            return Ok(());
         }
+
+        let paths = source.iter_int_paths(&self.adapter);
+        let style = style.to_int(&self.adapter);
+        self.overlay.build_stroke_iter(paths, &style, closed);
+        Ok(())
     }
 }
 
