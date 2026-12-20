@@ -118,7 +118,7 @@ where
     ///
     /// - `overlay_rule`: The boolean operation rule to apply (e.g., union, intersection, xor).
     /// - `buffer`: Reusable working buffer to avoid reallocations.
-    /// - `output`: A flat buffer to which the resulting valid contours will be written.
+    /// - `output`: A flat buffer whose contents are replaced, even when the result is empty.
     #[inline]
     pub fn extract_contours_into(
         &self,
@@ -126,9 +126,8 @@ where
         buffer: &mut BooleanExtractionBuffer<I>,
         output: &mut FlatContoursBuffer<I>,
     ) {
-        self.links
-            .filter_by_overlay_into(overlay_rule, &mut buffer.visited);
-        self.extract_contours(overlay_rule, buffer, output);
+        output.clear_and_reserve(self.links.len(), 4);
+        self.append_contours_into(overlay_rule, buffer, output);
     }
 
     pub(crate) fn extract(
@@ -239,16 +238,19 @@ where
         }
     }
 
-    fn extract_contours(
+    /// Appends the extracted contours to `output`, preserving existing points and ranges.
+    /// An empty result leaves `output` unchanged.
+    pub(crate) fn append_contours_into(
         &self,
         overlay_rule: OverlayRule,
         buffer: &mut BooleanExtractionBuffer<I>,
         output: &mut FlatContoursBuffer<I>,
     ) {
+        self.links
+            .filter_by_overlay_into(overlay_rule, &mut buffer.visited);
         let clockwise = self.options.output_direction == ContourDirection::Clockwise;
         let len = buffer.visited.len();
         buffer.points.reserve(len.saturating_sub(buffer.points.len()));
-        output.clear_and_reserve(len, 4);
 
         let mut link_index = 0;
         while link_index < len {
@@ -605,7 +607,31 @@ mod tests {
     use crate::core::fill_rule::FillRule;
     use crate::core::overlay::{ContourDirection, Overlay};
     use crate::core::overlay_rule::OverlayRule;
+    use i_shape::flat::buffer::FlatContoursBuffer;
     use i_shape::int_shape;
+
+    #[test]
+    fn append_contours_preserves_existing_points_and_offsets_ranges() {
+        let subj = int_shape![[[0, 0], [4, 0], [0, 4]]];
+        let clip = int_shape![[[6, 0], [10, 0], [10, 4], [6, 4]]];
+        let mut overlay = Overlay::from_subj_and_clip(&subj, &clip);
+        let graph = overlay.build_graph_view(FillRule::NonZero).unwrap();
+        let mut buffer = Default::default();
+        let mut output = FlatContoursBuffer::default();
+
+        graph.append_contours_into(OverlayRule::Subject, &mut buffer, &mut output);
+        graph.append_contours_into(OverlayRule::Clip, &mut buffer, &mut output);
+        assert_eq!(output.ranges, [0..3, 3..7]);
+
+        let appended = output.clone();
+        graph.append_contours_into(OverlayRule::Intersect, &mut buffer, &mut output);
+        assert_eq!(output, appended);
+
+        graph.extract_contours_into(OverlayRule::Union, &mut buffer, &mut output);
+        assert_eq!(output, appended);
+        graph.extract_contours_into(OverlayRule::Intersect, &mut buffer, &mut output);
+        assert!(output.points.is_empty() && output.ranges.is_empty());
+    }
 
     #[test]
     fn test_0() {

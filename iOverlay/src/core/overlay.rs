@@ -13,6 +13,7 @@ use crate::i_shape::flat::buffer::FlatContoursBuffer;
 use crate::segm::boolean::ShapeCountBoolean;
 use crate::segm::build::BuildSegments;
 use crate::segm::segment::Segment;
+pub use crate::split::buffer::SortBuffer;
 use crate::split::solver::SplitSolver;
 use crate::vector::edge::{DataVectorEdge, VectorShape};
 use alloc::vec::Vec;
@@ -71,6 +72,7 @@ pub struct Overlay<I: OverlayInt> {
     pub solver: Solver,
     pub options: IntOverlayOptions<I::WideUInt>,
     pub boolean_buffer: Option<BooleanExtractionBuffer<I>>,
+    pub sort_buffer: Option<SortBuffer<I>>,
     pub(crate) segments: Vec<Segment<ShapeCountBoolean, I>>,
     pub(crate) split_solver: SplitSolver<I>,
     pub(crate) graph_builder: GraphBuilder<ShapeCountBoolean, OverlayNode, I>,
@@ -88,6 +90,7 @@ where
             solver: Default::default(),
             options: Default::default(),
             boolean_buffer: Some(Default::default()),
+            sort_buffer: None,
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
             graph_builder: GraphBuilder::<ShapeCountBoolean, OverlayNode, I>::new(),
@@ -104,6 +107,7 @@ where
             solver,
             options,
             boolean_buffer: Some(Default::default()),
+            sort_buffer: None,
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
             graph_builder: GraphBuilder::<ShapeCountBoolean, OverlayNode, I>::new(),
@@ -333,7 +337,7 @@ where
         fill_rule: FillRule,
         overlay_rule: OverlayRule,
     ) -> Vec<VectorShape<I>> {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_segments();
         if self.segments.is_empty() {
             return Vec::new();
         }
@@ -341,14 +345,7 @@ where
         let mut buffer = self.boolean_buffer.take().unwrap_or_default();
 
         let shapes = self
-            .graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                overlay_rule,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+            .build_boolean_graph(fill_rule, overlay_rule)
             .extract_vector_shapes(overlay_rule, &mut buffer);
 
         self.boolean_buffer = Some(buffer);
@@ -359,26 +356,26 @@ where
     /// Convert into vectors from the added paths or shapes, applying the specified build rule. This method is particularly useful for development purposes and for creating visualizations in educational demos, where understanding the impact of different rules on the final geometry is crucial.
     /// - `fill_rule`: The build rule to use for the shapes.
     pub fn build_separate_vectors(&mut self, fill_rule: FillRule) -> Vec<DataVectorEdge<I>> {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
-        if self.segments.is_empty() {
-            return Vec::new();
-        }
-        self.graph_builder
-            .build_boolean_all(fill_rule, self.options, &self.solver, &self.segments)
-            .extract_separate_vectors()
+        self.build_graph_view(fill_rule)
+            .map(|graph| graph.extract_separate_vectors())
+            .unwrap_or_default()
     }
 
     /// Convert into `OverlayGraph` from the added paths or shapes using the specified build rule. This graph is the foundation for executing boolean operations, allowing for the analysis and manipulation of the geometric data. The `OverlayGraph` created by this method represents a preprocessed state of the input shapes, optimized for the application of boolean operations based on the provided build rule.
     /// - `fill_rule`: Specifies the rule for determining filled areas within the shapes, influencing how the resulting graph represents intersections and unions.
     #[inline]
     pub fn build_graph_view(&mut self, fill_rule: FillRule) -> Option<OverlayGraph<'_, I>> {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_segments();
         if self.segments.is_empty() {
             return None;
         }
-        let graph =
-            self.graph_builder
-                .build_boolean_all(fill_rule, self.options, &self.solver, &self.segments);
+        let graph = self.graph_builder.build_boolean_all(
+            fill_rule,
+            self.options,
+            &self.solver,
+            &self.segments,
+            &mut self.sort_buffer.get_or_insert_default().ends,
+        );
 
         Some(graph)
     }
@@ -423,20 +420,13 @@ where
     /// particularly for complex or resource-intensive geometries.
     #[inline]
     pub fn overlay(&mut self, overlay_rule: OverlayRule, fill_rule: FillRule) -> IntShapes<I> {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_segments();
         if self.segments.is_empty() {
             return Vec::new();
         }
         let mut buffer = self.boolean_buffer.take().unwrap_or_default();
         let shapes = self
-            .graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                overlay_rule,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+            .build_boolean_graph(fill_rule, overlay_rule)
             .extract_shapes(overlay_rule, &mut buffer);
         self.boolean_buffer = Some(buffer);
         shapes
@@ -453,20 +443,13 @@ where
         overlay_rule: OverlayRule,
         fill_rule: FillRule,
     ) -> FlatShapeHierarchy<I> {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_segments();
         if self.segments.is_empty() {
             return FlatShapeHierarchy::default();
         }
         let mut buffer = self.boolean_buffer.take().unwrap_or_default();
         let hierarchy = self
-            .graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                overlay_rule,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+            .build_boolean_graph(fill_rule, overlay_rule)
             .extract_shape_hierarchy(overlay_rule, &mut buffer);
         self.boolean_buffer = Some(buffer);
         hierarchy
@@ -488,22 +471,40 @@ where
         fill_rule: FillRule,
         output: &mut FlatContoursBuffer<I>,
     ) {
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_segments();
         if self.segments.is_empty() {
             output.clear_and_reserve(0, 0);
             return;
         }
         let mut buffer = self.boolean_buffer.take().unwrap_or_default();
-        self.graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                overlay_rule,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+        self.build_boolean_graph(fill_rule, overlay_rule)
             .extract_contours_into(overlay_rule, &mut buffer, output);
         self.boolean_buffer = Some(buffer);
+    }
+
+    #[inline]
+    pub(super) fn split_segments(&mut self) -> bool {
+        self.split_solver.split_segments(
+            &mut self.segments,
+            &self.solver,
+            self.sort_buffer.get_or_insert_default(),
+        )
+    }
+
+    #[inline]
+    pub(super) fn build_boolean_graph(
+        &mut self,
+        fill_rule: FillRule,
+        overlay_rule: OverlayRule,
+    ) -> OverlayGraph<'_, I> {
+        self.graph_builder.build_boolean_overlay(
+            fill_rule,
+            overlay_rule,
+            self.options,
+            &self.solver,
+            &self.segments,
+            &mut self.sort_buffer.get_or_insert_default().ends,
+        )
     }
 }
 

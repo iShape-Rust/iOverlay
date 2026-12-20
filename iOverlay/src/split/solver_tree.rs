@@ -1,3 +1,4 @@
+use super::buffer::SortBuffer;
 use crate::core::edge_data::OverlayEdgeData;
 use crate::core::integer::OverlayInt;
 use crate::core::solver::Solver;
@@ -37,6 +38,7 @@ where
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
         store: &mut D::Store,
+        sort_buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         let range: SegRange<I> = if let Some(range) = segments.ver_range() {
             range.into()
@@ -46,10 +48,8 @@ where
         let mut tree: SegExpTree<I, I, IdSegment<I>> = if let Some(tree) = SegExpTree::new(range) {
             tree
         } else {
-            return self.list_split(snap_radius, segments, solver, store);
+            return self.list_split(snap_radius, segments, solver, store, sort_buffer);
         };
-
-        let mut reusable_buffer = Vec::new();
 
         let mut need_to_fix = true;
         let mut any_intersection = false;
@@ -91,7 +91,7 @@ where
             any_intersection = true;
             tree.clear();
 
-            self.apply(segments, &mut reusable_buffer, solver, store);
+            self.apply(segments, solver, store, sort_buffer);
 
             snap_radius.increment(solver.precision.progression);
         }

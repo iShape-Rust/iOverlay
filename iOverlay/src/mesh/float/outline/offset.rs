@@ -1,23 +1,16 @@
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
 use crate::core::overlay_rule::OverlayRule;
-use crate::float::overlay::OverlayOptions;
+use crate::float::overlay::{FloatOverlay, OverlayOptions};
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::OutlineStyle;
-use crate::mesh::int::outline::BuildOutlineOverlay;
 use crate::mesh::int::style::IntOutlineStyle;
-use alloc::vec;
-use i_float::adapter::FloatPointAdapter;
 use i_float::float::compatible::FloatPointCompatible;
 use i_float::float::number::FloatNumber;
-use i_float::float::rect::{FloatRect, FloatRectError};
-use i_float::int::number::int::IntNumber;
+use i_float::float::rect::FloatRect;
 use i_shape::base::data::Shapes;
-use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::flat::float::FloatFlatContoursBuffer;
-use i_shape::float::adapter::{ResourceToIntIter, ShapesToFloat};
-use i_shape::float::despike::DeSpikeContour;
-use i_shape::float::simple::SimplifyContour;
+use i_shape::float::adapter::ResourceToIntIter;
 use i_shape::source::float::resource::ShapeResource;
 
 /// Trait for offsetting float contours and shapes.
@@ -293,11 +286,7 @@ where
     where
         I: OverlayInt + 'static,
     {
-        if let Some(solver) = OutlineSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            solver.build(self, options)
-        } else {
-            vec![]
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).outline(self, style)
     }
 
     fn outline_custom_into_as<I>(
@@ -308,11 +297,7 @@ where
     ) where
         I: OverlayInt + 'static,
     {
-        if let Some(solver) = OutlineSolver::<P, I>::prepare(self, style).expect("Invalid offset bounds") {
-            solver.build_into(self, options, output)
-        } else {
-            output.clear_and_reserve(0, 0)
-        }
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0).outline_into(self, style, output)
     }
 
     fn outline_fixed_scale_as<I>(
@@ -347,13 +332,8 @@ where
     where
         I: OverlayInt + 'static,
     {
-        let s = FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match OutlineSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => return Ok(vec![]),
-        };
-        solver.apply_scale(s)?;
-        Ok(solver.build(self, options))
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .outline_fixed_scale(self, style, scale)
     }
 
     fn outline_custom_fixed_scale_into_as<I>(
@@ -366,36 +346,70 @@ where
     where
         I: OverlayInt + 'static,
     {
-        let s = FixedScaleOverlayError::validate_scale(scale)?;
-        let mut solver = match OutlineSolver::<P, I>::prepare(self, style)? {
-            Some(solver) => solver,
-            None => {
-                output.clear_and_reserve(0, 0);
-                return Ok(());
-            }
-        };
-        solver.apply_scale(s)?;
-        solver.build_into(self, options, output);
-        Ok(())
+        FloatOverlay::<P, I>::new_empty(options, Default::default(), 0)
+            .outline_fixed_scale_into(self, style, scale, output)
     }
 }
 
-struct OutlineSolver<P: FloatPointCompatible, I: IntNumber> {
-    style: OutlineStyle<P::Scalar>,
-    adapter: FloatPointAdapter<P, I>,
-}
-
-impl<P, I> OutlineSolver<P, I>
+impl<P, I> FloatOverlay<P, I>
 where
-    P: FloatPointCompatible + 'static,
-    I: OverlayInt + 'static,
+    P: FloatPointCompatible,
+    I: OverlayInt,
 {
-    fn prepare<S: ShapeResource<P>>(
+    pub fn outline<S: ShapeResource<P> + ?Sized>(
+        &mut self,
         source: &S,
         style: &OutlineStyle<P::Scalar>,
-    ) -> Result<Option<Self>, FloatRectError> {
+    ) -> Shapes<P> {
+        self.build_outline(source, style, None)
+            .expect("Invalid offset bounds");
+        self.overlay(OverlayRule::Subject, FillRule::Positive)
+    }
+
+    pub fn outline_into<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) {
+        self.build_outline(source, style, None)
+            .expect("Invalid offset bounds");
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output)
+    }
+
+    pub fn outline_fixed_scale<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        scale: P::Scalar,
+    ) -> Result<Shapes<P>, FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_outline(source, style, Some(scale))?;
+        Ok(self.overlay(OverlayRule::Subject, FillRule::Positive))
+    }
+
+    pub fn outline_fixed_scale_into<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        scale: P::Scalar,
+        output: &mut FloatFlatContoursBuffer<P>,
+    ) -> Result<(), FixedScaleOverlayError> {
+        FixedScaleOverlayError::validate_scale(scale)?;
+        self.build_outline(source, style, Some(scale))?;
+        self.overlay_into(OverlayRule::Subject, FillRule::Positive, output);
+        Ok(())
+    }
+
+    fn build_outline<S: ShapeResource<P> + ?Sized>(
+        &mut self,
+        source: &S,
+        style: &OutlineStyle<P::Scalar>,
+        scale: Option<P::Scalar>,
+    ) -> Result<(), FixedScaleOverlayError> {
         if source.iter_paths().next().is_none() {
-            return Ok(None);
+            self.clear();
+            return Ok(());
         }
 
         let additional_offset = P::Scalar::from_float(
@@ -405,80 +419,18 @@ where
         let mut rect = FloatRect::with_iter(source.iter_paths().flatten())?.unwrap_or(FloatRect::zero());
         rect.add_offset(additional_offset)?;
 
-        let adapter = FloatPointAdapter::<P, I>::new_conservative(rect);
-
-        Ok(Some(Self {
-            style: OutlineStyle {
-                outer_offset: style.outer_offset,
-                inner_offset: style.inner_offset,
-                join: style.join.clone(),
-                miter_min_turn: style.miter_min_turn,
-                math: style.math,
-            },
-            adapter,
-        }))
-    }
-
-    fn apply_scale(&mut self, scale: f64) -> Result<(), FixedScaleOverlayError> {
-        let s = P::Scalar::from_float(scale);
-        self.adapter = FloatPointAdapter::try_with_scale_conservative(*self.adapter.rect(), s)?;
+        self.update_mesh_adapter(rect, scale)?;
+        let style = IntOutlineStyle {
+            outer_offset: self.adapter.round_len_to_int(style.outer_offset),
+            inner_offset: self.adapter.round_len_to_int(style.inner_offset),
+            join: (&style.join).into(),
+            miter_min_turn: super::super::style::miter_min_turn_angle(style.miter_min_turn),
+            math: style.math,
+        };
+        let paths = source.iter_int_paths(&self.adapter);
+        self.overlay
+            .build_outline_iter(paths, &style, &mut self.int_output);
         Ok(())
-    }
-
-    fn int_style(&self) -> IntOutlineStyle<I> {
-        IntOutlineStyle {
-            outer_offset: self.adapter.round_len_to_int(self.style.outer_offset),
-            inner_offset: self.adapter.round_len_to_int(self.style.inner_offset),
-            join: (&self.style.join).into(),
-            miter_min_turn: super::super::style::miter_min_turn_angle(self.style.miter_min_turn),
-            math: self.style.math,
-        }
-    }
-
-    fn build<S: ShapeResource<P>>(self, source: &S, options: OverlayOptions<P::Scalar, I>) -> Shapes<P> {
-        let preserve_output_collinear = options.preserve_output_collinear;
-        let clean_result = options.clean_result;
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-        let shapes = iter_int_paths
-            .build_overlay(&self.int_style(), options.int_with_adapter(&self.adapter))
-            .overlay(OverlayRule::Subject, FillRule::Positive);
-
-        if clean_result {
-            let mut float = shapes.to_float(&self.adapter);
-            if preserve_output_collinear {
-                float.despike_contour(&self.adapter);
-            } else {
-                float.simplify_contour(&self.adapter);
-            }
-            float
-        } else {
-            shapes.to_float(&self.adapter)
-        }
-    }
-
-    fn build_into<S: ShapeResource<P>>(
-        self,
-        source: &S,
-        options: OverlayOptions<P::Scalar, I>,
-        output: &mut FloatFlatContoursBuffer<P>,
-    ) {
-        let preserve_output_collinear = options.preserve_output_collinear;
-        let clean_result = options.clean_result;
-        let iter_int_paths = source.iter_int_paths(&self.adapter);
-        let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        iter_int_paths
-            .build_overlay(&self.int_style(), options.int_with_adapter(&self.adapter))
-            .overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
-        let iter = int_output.points.iter().map(|p| self.adapter.int_to_float(p));
-        output.set_with_iter(iter, &int_output.ranges);
-
-        if clean_result {
-            if preserve_output_collinear {
-                output.despike_contour(&self.adapter);
-            } else {
-                output.simplify_contour(&self.adapter);
-            }
-        }
     }
 }
 

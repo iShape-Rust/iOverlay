@@ -4,6 +4,6 @@ mod builder;
 mod builder_join;
 mod cap;
 pub mod offset;
+mod overlay;
 mod section;
-
-pub(crate) use build::build_stroke_overlay_iter;
+mod segments_iter;

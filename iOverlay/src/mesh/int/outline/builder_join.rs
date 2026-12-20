@@ -7,7 +7,7 @@ use i_float::int::number::int::IntNumber;
 pub(super) trait JoinBuilder<I: IntNumber> {
     /// Connects the offset endpoints of an outer corner. The endpoints differ.
     fn add_join(
-        &mut self,
+        &self,
         previous: &OffsetSection<I>,
         next: &OffsetSection<I>,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,
@@ -18,7 +18,7 @@ impl<I: IntNumber, M: crate::mesh::int::math::backend::MeshMath<I>> JoinBuilder<
     for crate::mesh::int::join::Join<I, M>
 {
     fn add_join(
-        &mut self,
+        &self,
         previous: &OffsetSection<I>,
         next: &OffsetSection<I>,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,

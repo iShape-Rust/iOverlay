@@ -1,7 +1,7 @@
 use crate::build::builder::GraphBuilder;
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
-use crate::core::overlay::{IntOverlayOptions, ShapeType};
+use crate::core::overlay::{IntOverlayOptions, ShapeType, SortBuffer};
 use crate::core::solver::Solver;
 use crate::geom::x_segment::XSegment;
 use crate::segm::build::BuildSegments;
@@ -26,6 +26,7 @@ use i_shape::source::int::resource::IntShapeResource;
 /// [integer coordinate range](crate::core::integer). Bounds are not checked.
 pub struct StringOverlay<I: OverlayInt> {
     pub options: IntOverlayOptions<I::WideUInt>,
+    pub sort_buffer: Option<SortBuffer<I, ShapeCountString>>,
     pub(super) segments: Vec<Segment<ShapeCountString, I>>,
     pub(crate) split_solver: SplitSolver<I>,
     pub(crate) graph_builder: GraphBuilder<ShapeCountString, Vec<usize>, I>,
@@ -42,6 +43,7 @@ where
     pub fn new(capacity: usize) -> Self {
         Self {
             options: Default::default(),
+            sort_buffer: None,
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
             graph_builder: GraphBuilder::<ShapeCountString, Vec<usize>, I>::new(),
@@ -55,6 +57,7 @@ where
     pub fn with_options(capacity: usize, options: IntOverlayOptions<I::WideUInt>) -> Self {
         Self {
             options,
+            sort_buffer: None,
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
             graph_builder: GraphBuilder::<ShapeCountString, Vec<usize>, I>::new(),
@@ -314,12 +317,20 @@ where
         clip_rule: ClipRule,
         solver: Solver,
     ) -> Vec<IntPath<I>> {
-        self.split_solver.split_segments(&mut self.segments, &solver);
+        let sort_buffer = self.sort_buffer.get_or_insert_default();
+        self.split_solver
+            .split_segments(&mut self.segments, &solver, sort_buffer);
         if self.segments.is_empty() {
             return Vec::new();
         }
         self.graph_builder
-            .build_string_clip(fill_rule, clip_rule, &solver, &self.segments)
+            .build_string_clip(
+                fill_rule,
+                clip_rule,
+                &solver,
+                &self.segments,
+                &mut sort_buffer.ends,
+            )
             .into_clip_string_lines()
     }
 
@@ -341,13 +352,15 @@ where
         fill_rule: FillRule,
         solver: Solver,
     ) -> Option<StringGraph<'_, I>> {
-        self.split_solver.split_segments(&mut self.segments, &solver);
+        let sort_buffer = self.sort_buffer.get_or_insert_default();
+        self.split_solver
+            .split_segments(&mut self.segments, &solver, sort_buffer);
         if self.segments.is_empty() {
             return None;
         }
         Some(
             self.graph_builder
-                .build_string_all(fill_rule, &solver, &self.segments),
+                .build_string_all(fill_rule, &solver, &self.segments, &mut sort_buffer.ends),
         )
     }
 }

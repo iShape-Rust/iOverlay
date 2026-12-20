@@ -1,4 +1,4 @@
-//! Directed unit-circle arcs with reusable storage.
+//! Directed unit-circle arcs.
 //!
 //! Integer and floating-point implementations share traversal and angular-gap
 //! guarantees, but their error budgets and intermediate directions differ.
@@ -12,7 +12,7 @@ mod tests;
 pub(crate) use float::FloatArc;
 pub(crate) use integer::IntegerArc;
 // Preserve the public integer builder API.
-pub use integer::IntegerArc as ArcBuilder;
+pub use integer::ArcBuilder;
 
 use i_float::int::angle::Angle;
 
@@ -70,5 +70,5 @@ impl Default for ArcOptions {
 /// Point counts and coordinates need not match between implementations.
 pub(crate) trait ArcMath<D> {
     fn new(options: ArcOptions) -> Self;
-    fn build(&mut self, from: D, to: D, direction: ArcDirection) -> &[D];
+    fn for_each(&self, from: D, to: D, direction: ArcDirection, emit: impl FnMut(D));
 }

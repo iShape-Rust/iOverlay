@@ -1,6 +1,7 @@
-use super::{bounds::StrokeBounds, build::BuildStrokeOverlay};
+use super::bounds::StrokeBounds;
 use crate::core::{
-    fill_rule::FillRule, integer::OverlayInt, overlay::IntOverlayOptions, overlay_rule::OverlayRule,
+    integer::OverlayInt,
+    overlay::{IntOverlayOptions, Overlay},
 };
 use crate::mesh::int::outline::offset::IntOutlineError;
 use crate::mesh::int::style::IntStrokeStyle;
@@ -14,6 +15,7 @@ pub type IntStrokeError = IntOutlineError;
 /// Radii at most one produce no geometry.
 /// Coordinates, caps and temporary joins must stay in the engine's safe range.
 /// Use [`Self::validate_stroke`] for an optional conservative bounds check.
+/// For repeated calls, use [`Overlay::stroke`] or [`Overlay::stroke_into`] to reuse internal buffers.
 ///
 /// ```
 /// use i_float::int::point::IntPoint;
@@ -28,7 +30,7 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         self.validate_stroke_bounds(style)
     }
     fn stroke(&self, style: &IntStrokeStyle<I>, closed: bool) -> Result<IntShapes<I>, IntStrokeError> {
-        self.stroke_custom(style, closed, Default::default())
+        Ok(Overlay::new(0).stroke(self, style, closed))
     }
     fn stroke_into(
         &self,
@@ -36,7 +38,8 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         closed: bool,
         output: &mut FlatContoursBuffer<I>,
     ) -> Result<(), IntStrokeError> {
-        self.stroke_custom_into(style, closed, Default::default(), output)
+        Overlay::new(0).stroke_into(self, style, closed, output);
+        Ok(())
     }
     fn stroke_custom(
         &self,
@@ -44,9 +47,8 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         closed: bool,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> Result<IntShapes<I>, IntStrokeError> {
-        Ok(self
-            .build_stroke_overlay(style, closed, options)
-            .overlay(OverlayRule::Subject, FillRule::Positive))
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        Ok(overlay.stroke(self, style, closed))
     }
     fn stroke_custom_into(
         &self,
@@ -55,11 +57,8 @@ pub trait IntStrokeOffset<I: OverlayInt>: IntShapeResource<I> {
         options: IntOverlayOptions<I::WideUInt>,
         output: &mut FlatContoursBuffer<I>,
     ) -> Result<(), IntStrokeError> {
-        self.build_stroke_overlay(style, closed, options).overlay_into(
-            OverlayRule::Subject,
-            FillRule::Positive,
-            output,
-        );
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        overlay.stroke_into(self, style, closed, output);
         Ok(())
     }
 }

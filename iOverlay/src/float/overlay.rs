@@ -18,12 +18,13 @@ use i_float::float::rect::FloatRect;
 use i_float::int::number::int::IntNumber;
 use i_float::int::number::uint::UIntNumber;
 use i_float::int::number::wide_int::WideIntNumber;
+use i_float::int::point::IntPoint;
 use i_shape::base::data::Shapes;
 use i_shape::flat::buffer::FlatContoursBuffer;
 use i_shape::flat::float::FloatFlatContoursBuffer;
 use i_shape::float::adapter::ShapesToFloat;
-use i_shape::float::despike::DeSpikeContour;
-use i_shape::float::simple::SimplifyContour;
+use i_shape::int::despike::DeSpike;
+use i_shape::int::simple::Simplify;
 
 /// Options for float overlay extraction.
 ///
@@ -54,11 +55,12 @@ pub struct OverlayOptions<F: FloatNumber, I: IntNumber = i32> {
     phantom_data: PhantomData<I>,
 }
 
-/// This struct is essential for describing and uploading the geometry or shapes required to construct an `FloatOverlay`. It prepares the necessary data for boolean operations.
+/// Reuses integer geometry buffers for floating-point boolean operations, outlines and strokes.
 pub struct FloatOverlay<P: FloatPointCompatible, I: OverlayInt = i32> {
-    pub(super) overlay: Overlay<I>,
-    pub(super) clean_result: bool,
-    pub(super) adapter: FloatPointAdapter<P, I>,
+    pub(crate) overlay: Overlay<I>,
+    options: OverlayOptions<P::Scalar, I>,
+    pub(crate) adapter: FloatPointAdapter<P, I>,
+    pub(crate) int_output: FlatContoursBuffer<I>,
 }
 
 impl<P, I> FloatOverlay<P, I>
@@ -66,6 +68,11 @@ where
     P: FloatPointCompatible,
     I: OverlayInt,
 {
+    #[inline]
+    pub fn new(capacity: usize) -> Self {
+        Self::new_empty(Default::default(), Default::default(), capacity)
+    }
+
     /// Constructs a new `FloatOverlay`, a builder for overlaying geometric shapes
     /// by converting float-based geometry to integer space, using a pre-configured adapter.
     ///
@@ -94,12 +101,12 @@ where
         solver: Solver,
         capacity: usize,
     ) -> Self {
-        let clean_result = options.clean_result;
         let overlay = Overlay::new_custom(capacity, options.int_with_adapter(&adapter), solver);
         Self {
             overlay,
-            clean_result,
+            options,
             adapter,
+            int_output: FlatContoursBuffer::default(),
         }
     }
 
@@ -111,13 +118,13 @@ where
     ///   segments for efficient memory allocation.
     #[inline]
     pub fn new_empty(options: OverlayOptions<P::Scalar, I>, solver: Solver, capacity: usize) -> Self {
-        let clean_result = options.clean_result;
         let adapter = FloatPointAdapter::new_conservative(FloatRect::zero());
         let overlay = Overlay::new_custom(capacity, options.int_default(), solver);
         Self {
             overlay,
-            clean_result,
+            options,
             adapter,
+            int_output: FlatContoursBuffer::default(),
         }
     }
 
@@ -266,14 +273,8 @@ where
     }
 
     #[inline]
-    fn update_adapter(&mut self, adapter: FloatPointAdapter<P, I>) {
-        if self.overlay.options.min_output_area != I::WideUInt::ZERO {
-            let inv_scale = self.adapter.inv_scale().to_f64();
-            let area = self.overlay.options.min_output_area.to_f64() * inv_scale * inv_scale;
-            self.overlay.options.min_output_area = adapter
-                .round_sqr_len_to_int(P::Scalar::from_float(area))
-                .to_uint();
-        }
+    pub(crate) fn update_adapter(&mut self, adapter: FloatPointAdapter<P, I>) {
+        self.overlay.options = self.options.int_with_adapter(&adapter);
         self.adapter = adapter;
     }
 
@@ -285,12 +286,7 @@ where
     ///     - `Contours`: A collection of contours, each representing a closed path.
     ///     - `Shapes`: A collection of shapes, where each shape may consist of multiple contours.
     ///
-    /// The current integer `min_output_area` is converted back to float area using
-    /// the previous adapter, then rounded to the new adapter's integer scale.
-    /// This approximately preserves the threshold in float units; repeated reinitialization
-    /// can lose precision. A threshold rounded to zero stays zero on subsequent calls.
-    /// An overlay created with `new_empty` starts with a zero threshold, so the
-    /// `min_output_area` originally passed to `new_empty` is not restored.
+    /// The new adapter scales the original `min_output_area` from float units.
     pub fn reinit_with_subj_and_clip<R0, R1>(&mut self, subj: &R0, clip: &R1)
     where
         R0: ShapeResource<P> + ?Sized,
@@ -311,12 +307,7 @@ where
     ///     - `Contours`: A collection of contours, each representing a closed path.
     ///     - `Shapes`: A collection of shapes, where each shape may consist of multiple contours.
     ///
-    /// The current integer `min_output_area` is converted back to float area using
-    /// the previous adapter, then rounded to the new adapter's integer scale.
-    /// This approximately preserves the threshold in float units; repeated reinitialization
-    /// can lose precision. A threshold rounded to zero stays zero on subsequent calls.
-    /// An overlay created with `new_empty` starts with a zero threshold, so the
-    /// `min_output_area` originally passed to `new_empty` is not restored.
+    /// The new adapter scales the original `min_output_area` from float units.
     pub fn reinit_with_subj<R>(&mut self, subj: &R)
     where
         R: ShapeResource<P> + ?Sized,
@@ -335,7 +326,7 @@ where
         Some(FloatOverlayGraph::new(
             graph,
             self.adapter.clone(),
-            self.clean_result,
+            self.options.clean_result,
         ))
     }
 
@@ -378,15 +369,21 @@ where
     /// particularly for complex or resource-intensive geometries.
     #[inline]
     pub fn overlay(&mut self, overlay_rule: OverlayRule, fill_rule: FillRule) -> Shapes<P> {
-        let preserve_output_collinear = self.overlay.options.preserve_output_collinear;
-        let shapes = self.overlay.overlay(overlay_rule, fill_rule);
-        let mut float = shapes.to_float(&self.adapter);
+        let mut shapes = self.overlay.overlay(overlay_rule, fill_rule);
+        let float = shapes.to_float(&self.adapter);
 
-        if self.clean_result {
-            if preserve_output_collinear {
-                float.despike_contour(&self.adapter);
+        if self.options.clean_result {
+            let points = shapes.iter_mut().flatten().flatten();
+            for (point, rounded) in points.zip(float.iter().flatten().flatten()) {
+                *point = Self::output_point_to_int(&self.adapter, rounded);
+            }
+            let changed = if self.options.preserve_output_collinear {
+                shapes.remove_spikes()
             } else {
-                float.simplify_contour(&self.adapter);
+                shapes.simplify_contour()
+            };
+            if changed {
+                return shapes.to_float(&self.adapter);
             }
         }
 
@@ -406,7 +403,7 @@ where
         FloatFlatShapeHierarchy::from_int(
             hierarchy,
             &self.adapter,
-            self.clean_result,
+            self.options.clean_result,
             preserve_output_collinear,
         )
     }
@@ -427,20 +424,53 @@ where
         fill_rule: FillRule,
         output: &mut FloatFlatContoursBuffer<P>,
     ) {
-        let preserve_output_collinear = self.overlay.options.preserve_output_collinear;
-        let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
         self.overlay
-            .overlay_into(overlay_rule, fill_rule, &mut int_output);
-        let iter = int_output.points.iter().map(|p| self.adapter.int_to_float(p));
-        output.set_with_iter(iter, &int_output.ranges);
+            .overlay_into(overlay_rule, fill_rule, &mut self.int_output);
+        self.write_float_contours(output);
+        if self.options.clean_result && self.clean_flat_contours(output) {
+            self.write_float_contours(output);
+        }
+    }
 
-        if self.clean_result {
-            if preserve_output_collinear {
-                output.despike_contour(&self.adapter);
+    fn write_float_contours(&self, output: &mut FloatFlatContoursBuffer<P>) {
+        let iter = self
+            .int_output
+            .points
+            .iter()
+            .map(|p| self.adapter.int_to_float(p));
+        output.set_with_iter(iter, &self.int_output.ranges);
+    }
+
+    #[inline]
+    fn output_point_to_int(adapter: &FloatPointAdapter<P, I>, point: &P) -> IntPoint<I> {
+        let origin = adapter.offset();
+        IntPoint::new(
+            adapter.round_len_to_int(point.x() - origin.x()),
+            adapter.round_len_to_int(point.y() - origin.y()),
+        )
+    }
+
+    fn clean_flat_contours(&mut self, output: &FloatFlatContoursBuffer<P>) -> bool {
+        let contour = &mut self.overlay.boolean_buffer.get_or_insert_default().points;
+        let mut changed = false;
+        self.int_output.clear_and_reserve(0, 0);
+        for range in &output.ranges {
+            contour.clear();
+            contour.extend(
+                output.points[range.clone()]
+                    .iter()
+                    .map(|p| Self::output_point_to_int(&self.adapter, p)),
+            );
+            changed |= if self.options.preserve_output_collinear {
+                contour.remove_spikes()
             } else {
-                output.simplify_contour(&self.adapter);
+                contour.simplify_contour()
+            };
+            if !contour.is_empty() {
+                self.int_output.add_contour(contour);
             }
         }
+        changed
     }
 }
 
@@ -552,6 +582,44 @@ mod tests {
     use crate::core::overlay_rule::OverlayRule;
     use crate::float::overlay::{FloatOverlay, OverlayOptions};
     use alloc::vec;
+
+    #[test]
+    fn flat_cleanup_matches_shape_library_and_keeps_buffers() {
+        use crate::core::solver::Solver;
+        use i_shape::flat::float::FloatFlatContoursBuffer;
+        use i_shape::float::despike::DeSpikeContour;
+        use i_shape::float::simple::SimplifyContour;
+
+        let square = [[0.0_f32, 0.0], [8.0, 0.0], [8.0, 8.0], [0.0, 8.0]];
+        for preserve in [false, true] {
+            let mut options = OverlayOptions::default();
+            options.preserve_output_collinear = preserve;
+            let mut overlay = FloatOverlay::with_subj_custom(&square, options, Solver::LIST);
+            let mut output = FloatFlatContoursBuffer::with_capacity(64, 8);
+            output.add_contour(&square);
+            output.add_contour(&[[0.0, 0.0], [2.0, 0.0], [1.0, 0.0]]);
+            output.add_contour(&[[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0]]);
+            let mut expected = output.clone();
+            if preserve {
+                assert!(expected.despike_contour(&overlay.adapter));
+            } else {
+                assert!(expected.simplify_contour(&overlay.adapter));
+            }
+
+            let points = output.points.as_ptr();
+            assert!(overlay.clean_flat_contours(&output));
+            overlay.write_float_contours(&mut output);
+            assert_eq!(output, expected);
+            assert_eq!(output.points.as_ptr(), points);
+
+            let int_points = overlay.int_output.points.as_ptr();
+            let int_ranges = overlay.int_output.ranges.as_ptr();
+            overlay.overlay_into(OverlayRule::Subject, FillRule::NonZero, &mut output);
+            assert_eq!(overlay.int_output.points.as_ptr(), int_points);
+            assert_eq!(overlay.int_output.ranges.as_ptr(), int_ranges);
+            assert_eq!(overlay.overlay.solver.strategy, Solver::LIST.strategy);
+        }
+    }
 
     #[test]
     fn test_contour_fixed() {

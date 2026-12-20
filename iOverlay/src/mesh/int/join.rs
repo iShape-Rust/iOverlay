@@ -61,7 +61,7 @@ impl<I: IntNumber, M: MeshMath<I>> Join<I, M> {
     /// Joins the two outward offset rays, in boundary traversal order.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add(
-        &mut self,
+        &self,
         center: IntPoint<I>,
         a: IntPoint<I>,
         b: IntPoint<I>,
@@ -86,11 +86,11 @@ impl<I: IntNumber, M: MeshMath<I>> Join<I, M> {
                     return;
                 };
                 let mut previous = a;
-                for &direction in arc.build(from, to, direction) {
+                arc.for_each(from, to, direction, |direction| {
                     let next = scaled_point(center, direction, radius);
                     segments.push_non_degenerate(previous, next);
                     previous = next;
-                }
+                });
                 segments.push_non_degenerate(previous, b);
             }
             Self::Miter {

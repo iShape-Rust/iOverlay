@@ -1,8 +1,9 @@
+use super::{IntVariableStrokeSource, IntVariableStrokeStyle};
 #[cfg(feature = "variable_stroke_debug")]
-use super::build::build_variable_overlay_iter;
-use super::{IntVariableStrokeSource, IntVariableStrokeStyle, build::BuildVariableOverlay};
+use crate::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
 use crate::core::{
-    fill_rule::FillRule, integer::OverlayInt, overlay::IntOverlayOptions, overlay_rule::OverlayRule,
+    integer::OverlayInt,
+    overlay::{IntOverlayOptions, Overlay},
 };
 use crate::mesh::int::{
     math::{backend::MeshMath, float::FloatMath},
@@ -18,6 +19,8 @@ pub type IntVariableStrokeError = IntOutlineError;
 /// Integer variable-width strokes with round caps and joins. Widths and
 /// coordinates are in input units. Call validation separately when necessary;
 /// release construction trusts the coordinate-range precondition.
+/// For repeated calls, use [`Overlay::variable_stroke`] or [`Overlay::variable_stroke_into`]
+/// to reuse internal buffers.
 ///
 /// ```
 /// use i_float::int::point::IntPoint;
@@ -60,9 +63,8 @@ pub trait IntVariableStrokeOffset<I: OverlayInt>: IntVariableStrokeSource<I> {
         style: IntVariableStrokeStyle,
         options: IntOverlayOptions<I::WideUInt>,
     ) -> Result<IntShapes<I>, IntVariableStrokeError> {
-        Ok(self
-            .build_variable_overlay(style, options)
-            .overlay(OverlayRule::Subject, FillRule::Positive))
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        Ok(overlay.variable_stroke(self, style))
     }
     fn variable_stroke_custom_into(
         &self,
@@ -70,11 +72,8 @@ pub trait IntVariableStrokeOffset<I: OverlayInt>: IntVariableStrokeSource<I> {
         options: IntOverlayOptions<I::WideUInt>,
         output: &mut FlatContoursBuffer<I>,
     ) -> Result<(), IntVariableStrokeError> {
-        self.build_variable_overlay(style, options).overlay_into(
-            OverlayRule::Subject,
-            FillRule::Positive,
-            output,
-        );
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        overlay.variable_stroke_into(self, style, output);
         Ok(())
     }
     #[cfg(feature = "variable_stroke_debug")]
@@ -84,10 +83,10 @@ pub trait IntVariableStrokeOffset<I: OverlayInt>: IntVariableStrokeSource<I> {
         options: IntOverlayOptions<I::WideUInt>,
     ) -> Result<super::debug::IntVariableStrokeDebugResult<I>, IntVariableStrokeError> {
         let mut edges = Vec::new();
-        let mut overlay = build_variable_overlay_iter(
+        let mut overlay = Overlay::new_custom(0, options, Default::default());
+        overlay.build_variable_stroke_iter(
             self.iter_variable_paths().map(|path| path.iter().copied()),
             style,
-            options,
             Some(&mut edges),
         );
         Ok(super::debug::IntVariableStrokeDebugResult {

@@ -51,6 +51,7 @@ pub(crate) struct GraphBuilder<C, N, I: IntNumber + Expiration, D = ()> {
     pub(super) nodes: Vec<N>,
     pub(super) fills: Vec<SegmentFill>,
     pub(super) ends: Vec<End<I>>,
+    pub(super) indices: Vec<usize>,
 }
 
 impl<C, N, I, D> GraphBuilder<C, N, I, D>
@@ -68,6 +69,7 @@ where
             nodes: Vec::new(),
             fills: Vec::new(),
             ends: Vec::new(),
+            indices: Vec::new(),
         }
     }
 

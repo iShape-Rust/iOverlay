@@ -1,3 +1,4 @@
+use super::buffer::SortBuffer;
 use crate::core::edge_data::OverlayEdgeData;
 use crate::core::integer::OverlayInt;
 use crate::core::solver::Solver;
@@ -20,15 +21,15 @@ where
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
         store: &mut D::Store,
+        sort_buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         let layout =
             if let Some(layout) = GridLayout::new(segments.iter().map(|it| it.x_segment), segments.len()) {
                 layout
             } else {
-                return self.tree_split(snap_radius, segments, solver, store);
+                return self.tree_split(snap_radius, segments, solver, store, sort_buffer);
             };
 
-        let mut reusable_buffer = Vec::new();
         let mut buffer = FragmentBuffer::new(layout);
 
         let mut need_to_fix = true;
@@ -72,7 +73,7 @@ where
             any_intersection = true;
             buffer.clear();
 
-            self.apply(segments, &mut reusable_buffer, solver, store);
+            self.apply(segments, solver, store, sort_buffer);
 
             snap_radius.increment(solver.precision.progression);
         }
@@ -356,7 +357,7 @@ mod tests {
                 let expected: Vec<_> = expected.iter().map(|s| (s.x_segment, s.count)).collect();
                 for solver in [Solver::LIST, Solver::TREE, Solver::FRAG] {
                     let mut actual = input.clone();
-                    SplitSolver::new().split_segments(&mut actual, &solver);
+                    SplitSolver::new().split_segments(&mut actual, &solver, &mut Default::default());
                     let actual: Vec<_> = actual.iter().map(|s| (s.x_segment, s.count)).collect();
                     assert_eq!(
                         actual, expected,
@@ -441,7 +442,7 @@ mod tests {
                         ..solver
                     };
                     let mut actual = input.clone();
-                    SplitSolver::new().split_segments(&mut actual, &solver);
+                    SplitSolver::new().split_segments(&mut actual, &solver, &mut Default::default());
                     let actual: Vec<_> = actual.iter().map(|s| (s.x_segment, s.count)).collect();
                     assert_eq!(
                         actual,

@@ -1,12 +1,9 @@
 #[cfg(feature = "variable_stroke_debug")]
 use super::debug::{IntVariableStrokeDebugEdge, VariableStrokeDebugEdgeKind};
 use super::section::{RadiusTrend, Section};
-use crate::mesh::{
-    int::{
-        arc::{ArcDirection, ArcMath},
-        math::{backend::MeshMath, integer::IntegerMath, point, scaled_point},
-    },
-    subject::SubjectSegments,
+use crate::mesh::int::{
+    arc::{ArcDirection, ArcMath},
+    math::{backend::MeshMath, integer::IntegerMath, point, scaled_point},
 };
 use crate::segm::{boolean::ShapeCountBoolean, segment::Segment};
 use alloc::vec::Vec;
@@ -28,7 +25,7 @@ pub(super) enum ArcSweep {
 }
 
 pub(super) struct SegmentBuilder<'a, I: IntNumber, M: MeshMath<I> = IntegerMath> {
-    pub(super) arc: &'a mut M::Arc,
+    pub(super) arc: &'a M::Arc,
     pub(super) segments: &'a mut Vec<Segment<ShapeCountBoolean, I>>,
     #[cfg(feature = "variable_stroke_debug")]
     pub(super) debug_edges: Option<&'a mut Vec<IntVariableStrokeDebugEdge<I>>>,
@@ -302,26 +299,17 @@ impl<I: IntNumber, M: MeshMath<I>> SegmentBuilder<'_, I, M> {
         let Some(b) = M::normalize(*to - *center) else {
             return;
         };
-        let directions = self.arc.build(a, b, ArcDirection::Counterclockwise);
         let mut previous = *from;
-        // Split borrows: the reusable arc buffer stays borrowed while emitting.
-        for &dir in directions {
+        self.arc.for_each(a, b, ArcDirection::Counterclockwise, |dir| {
             let next = scaled_point(*center, dir, radius);
-            if previous != next {
+            self.add_edge(
+                &previous,
+                &next,
                 #[cfg(feature = "variable_stroke_debug")]
-                if let Some(edges) = self.debug_edges.as_mut() {
-                    edges.push(IntVariableStrokeDebugEdge {
-                        a: previous,
-                        b: next,
-                        kind,
-                        path_index: self.debug_path_index,
-                        order: edges.len(),
-                    });
-                }
-                self.segments.push_non_degenerate(previous, next);
-            }
+                kind,
+            );
             previous = next;
-        }
+        });
         self.add_edge(
             &previous,
             to,

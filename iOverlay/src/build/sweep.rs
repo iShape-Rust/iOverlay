@@ -32,6 +32,7 @@ pub(crate) trait FillHandler<C, I: IntNumber, D = ()> {
 #[inline]
 fn sweep_with_handler<I, C, D, F, S, H>(
     scan: &mut S,
+    node: &mut Vec<End<I>>,
     segments: &[Segment<C, I, D>],
     mut handler: H,
 ) -> H::Output
@@ -42,11 +43,11 @@ where
     S: KeyExpCollection<VSegment<I, NoOverlap>, I, C>,
     H: FillHandler<C, I, D>,
 {
-    let mut node = Vec::with_capacity(4);
     let n = segments.len();
     let mut i = 0;
 
     while i < n {
+        node.clear();
         let p = segments[i].x_segment.a;
 
         node.push(End {
@@ -87,14 +88,13 @@ where
                 scan.insert(v_seg, sum_count, p.x);
             }
         }
-
-        node.clear();
     }
 
     handler.finalize()
 }
 
 pub(crate) struct SweepRunner<C, I: IntNumber + Expiration> {
+    node: Vec<End<I>>,
     list: Option<KeyExpList<VSegment<I, NoOverlap>, I, C>>,
     tree: Option<KeyExpTree<VSegment<I, NoOverlap>, I, C>>,
 }
@@ -103,6 +103,7 @@ impl<C: WindingCount, I: IntNumber + Expiration> SweepRunner<C, I> {
     #[inline]
     pub(crate) fn new() -> Self {
         Self {
+            node: Vec::new(),
             list: None,
             tree: None,
         }
@@ -124,13 +125,13 @@ impl<C: WindingCount, I: IntNumber + Expiration> SweepRunner<C, I> {
         if solver.is_list_fill(segments) {
             let capacity = count.log2_sqrt().max(4) * 2;
             let mut list = self.take_scan_list(capacity);
-            let result = sweep_with_handler::<I, C, D, F, _, _>(&mut list, segments, handler);
+            let result = sweep_with_handler::<I, C, D, F, _, _>(&mut list, &mut self.node, segments, handler);
             self.list = Some(list);
             result
         } else {
             let capacity = count.log2_sqrt().max(8);
             let mut tree = self.take_scan_tree(capacity);
-            let result = sweep_with_handler::<I, C, D, F, _, _>(&mut tree, segments, handler);
+            let result = sweep_with_handler::<I, C, D, F, _, _>(&mut tree, &mut self.node, segments, handler);
             self.tree = Some(tree);
             result
         }

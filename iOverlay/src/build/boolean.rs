@@ -12,6 +12,7 @@ use crate::core::link::OverlayLinkFilter;
 use crate::core::overlay::IntOverlayOptions;
 use crate::core::overlay_rule::OverlayRule;
 use crate::core::solver::Solver;
+use crate::geom::end::End;
 use crate::segm::boolean::ShapeCountBoolean;
 use crate::segm::segment::{
     ALL, BOTH_BOTTOM, BOTH_TOP, CLIP_BOTH, CLIP_BOTTOM, CLIP_TOP, SUBJ_BOTH, SUBJ_BOTTOM, SUBJ_TOP, Segment,
@@ -35,10 +36,11 @@ where
         options: IntOverlayOptions<I::WideUInt>,
         solver: &Solver,
         segments: &[Segment<ShapeCountBoolean, I, D>],
+        ends_buffer: &mut Vec<End<I>>,
     ) -> OverlayGraph<'_, I, D> {
         self.build_boolean_fills(fill_rule, solver, segments);
         self.build_links_all(segments);
-        self.boolean_graph(options, solver)
+        self.boolean_graph(options, solver, ends_buffer)
     }
 
     #[inline]
@@ -49,6 +51,7 @@ where
         options: IntOverlayOptions<I::WideUInt>,
         solver: &Solver,
         segments: &[Segment<ShapeCountBoolean, I, D>],
+        ends_buffer: &mut Vec<End<I>>,
     ) -> OverlayGraph<'_, I, D> {
         self.build_boolean_fills(fill_rule, solver, segments);
         match overlay_rule {
@@ -60,7 +63,7 @@ where
             OverlayRule::InverseDifference => self.build_links_by_filter::<InverseDifferenceFilter>(segments),
             OverlayRule::Xor => self.build_links_by_filter::<XorFilter>(segments),
         }
-        self.boolean_graph(options, solver)
+        self.boolean_graph(options, solver, ends_buffer)
     }
 
     #[inline]
@@ -83,8 +86,9 @@ where
         &mut self,
         options: IntOverlayOptions<I::WideUInt>,
         solver: &Solver,
+        ends_buffer: &mut Vec<End<I>>,
     ) -> OverlayGraph<'_, I, D> {
-        self.build_nodes_and_connect_links(solver);
+        self.build_nodes_and_connect_links(solver, ends_buffer);
         OverlayGraph {
             nodes: &self.nodes,
             links: &self.links,

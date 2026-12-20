@@ -1,3 +1,4 @@
+use super::buffer::SortBuffer;
 use crate::core::edge_data::{EdgeDataSplit, OverlayEdgeData};
 use crate::core::integer::OverlayInt;
 use crate::core::solver::Solver;
@@ -32,9 +33,10 @@ where
         &mut self,
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
+        buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         let mut store = D::Store::default();
-        self.split_segments_with_store(segments, solver, &mut store)
+        self.split_segments_with_store(segments, solver, &mut store, buffer)
     }
 
     #[inline]
@@ -43,18 +45,19 @@ where
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
         store: &mut D::Store,
+        buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         if segments.is_empty() {
             return false;
         }
 
-        segments.sort_by_ab(solver.is_parallel_sort_allowed());
+        segments.sort_by_ab(solver.is_parallel_sort_allowed(), &mut buffer.segments);
         let any_merged = segments.merge_if_needed_with_store(store);
         if segments.is_empty() {
             return true;
         }
 
-        let any_intersection = self.split(segments, solver, store);
+        let any_intersection = self.split(segments, solver, store, buffer);
         any_merged | any_intersection
     }
 
@@ -64,19 +67,20 @@ where
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
         store: &mut D::Store,
+        buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         let is_list = solver.is_list_split(segments);
         let snap_radius = solver.snap_radius();
         if is_list {
-            return self.list_split(snap_radius, segments, solver, store);
+            return self.list_split(snap_radius, segments, solver, store, buffer);
         }
 
         let is_fragmentation = solver.is_fragmentation_required(segments);
 
         if is_fragmentation {
-            self.fragment_split(snap_radius, segments, solver, store)
+            self.fragment_split(snap_radius, segments, solver, store, buffer)
         } else {
-            self.tree_split(snap_radius, segments, solver, store)
+            self.tree_split(snap_radius, segments, solver, store, buffer)
         }
     }
 
@@ -159,12 +163,12 @@ where
     pub(super) fn apply<C: WindingCount, D: OverlayEdgeData<C>>(
         &mut self,
         segments: &mut Vec<Segment<C, I, D>>,
-        reusable_buffer: &mut Vec<LineMark<I>>,
         solver: &Solver,
         store: &mut D::Store,
+        buffer: &mut SortBuffer<I, C, D>,
     ) {
         self.marks
-            .sort_by_index_and_point(solver.is_parallel_sort_allowed(), reusable_buffer);
+            .sort_by_index_and_point(solver.is_parallel_sort_allowed(), &mut buffer.marks);
         self.marks.dedup();
 
         segments.reserve(self.marks.len());
@@ -247,7 +251,7 @@ where
             ));
         }
 
-        segments.sort_by_ab(solver.is_parallel_sort_allowed());
+        segments.sort_by_ab(solver.is_parallel_sort_allowed(), &mut buffer.segments);
         segments.merge_if_needed_with_store(store);
     }
 
@@ -321,7 +325,7 @@ mod non_degenerate_tests {
             }
         }
         let mut splitter = SplitSolver::new();
-        let mut buffer = Vec::new();
+        let mut buffer = SortBuffer::default();
         for (i, &a) in edges.iter().enumerate() {
             for &b in &edges[i + 1..] {
                 for radius_squared in [1, 2, 4, 16] {
@@ -345,7 +349,7 @@ mod non_degenerate_tests {
                     }
                     // Multiple intersections can produce the same mark.
                     splitter.marks.extend_from_within(..);
-                    splitter.apply(&mut segments, &mut buffer, &Solver::LIST, &mut ());
+                    splitter.apply(&mut segments, &Solver::LIST, &mut (), &mut buffer);
                     assert!(segments.iter().all(|s| s.x_segment.a < s.x_segment.b));
                 }
             }

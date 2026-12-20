@@ -16,22 +16,23 @@ where
     N: GraphNode,
     D: OverlayEdgeData<C>,
 {
-    pub(super) fn build_nodes_and_connect_links(&mut self, solver: &Solver) {
+    pub(super) fn build_nodes_and_connect_links(&mut self, solver: &Solver, ends_buffer: &mut Vec<End<I>>) {
         let n = self.links.len();
         if n == 0 {
             return;
         }
 
-        self.build_ends(solver);
+        self.build_ends(solver, ends_buffer);
 
         self.nodes.clear();
         self.nodes.reserve(n);
 
         let mut ai = 0;
         let mut bi = 0;
-        let mut indices = Vec::with_capacity(4);
+        let indices = &mut self.indices;
 
         while ai < n || bi < n {
+            indices.clear();
             let (a_cnt, next_ai, a_point) = if ai < n {
                 let point = self.links[ai].a.point;
                 let mut end = ai + 1;
@@ -88,12 +89,11 @@ where
 
             debug_assert!(!indices.is_empty());
             self.nodes.push(N::with_indices(indices.as_slice()));
-            indices.clear();
         }
     }
 
     #[inline]
-    fn build_ends(&mut self, solver: &Solver) {
+    fn build_ends(&mut self, solver: &Solver, ends_buffer: &mut Vec<End<I>>) {
         self.ends.clear();
         self.ends.reserve(self.links.len());
         for (i, link) in self.links.iter().enumerate() {
@@ -102,7 +102,11 @@ where
                 point: link.b.point,
             });
         }
-        self.ends
-            .sort_by_two_keys(solver.is_parallel_sort_allowed(), |e| e.point.x, |e| e.point.y);
+        self.ends.sort_by_two_keys_and_buffer(
+            solver.is_parallel_sort_allowed(),
+            ends_buffer,
+            |e| e.point.x,
+            |e| e.point.y,
+        );
     }
 }

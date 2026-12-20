@@ -1,8 +1,8 @@
 use super::super::builder_join::ArcSweep;
 use super::reference::*;
 use super::*;
-use crate::mesh::int::arc::ArcBuilder;
 use crate::mesh::int::arc::ArcOptions;
+use crate::mesh::int::arc::IntegerArc;
 use crate::mesh::int::variable_stroke::offset::IntVariableStrokeOffset;
 use i_float::int::{angle::Angle, point::IntPoint};
 
@@ -11,7 +11,7 @@ fn vertex(x: i32, y: i32, width: i32) -> IntStrokeVertex<i32> {
 }
 
 fn output<'a>(
-    arc: &'a mut ArcBuilder<i32>,
+    arc: &'a IntegerArc<i32>,
     segments: &'a mut Vec<Segment<ShapeCountBoolean, i32>>,
 ) -> SegmentBuilder<'a, i32> {
     SegmentBuilder {
@@ -78,9 +78,9 @@ fn covered_zero_length_butt_section_emits_nothing() {
             end_cap: Cap::Butt
         }
     );
-    let mut arc = ArcBuilder::default();
+    let arc = IntegerArc::new(ArcOptions::default());
     let mut segments = Vec::new();
-    VariableStrokeBuilder::add_subsegment(&parts[1], &path, &mut output(&mut arc, &mut segments));
+    VariableStrokeBuilder::add_subsegment(&parts[1], &path, &mut output(&arc, &mut segments));
     assert!(segments.is_empty());
 }
 
@@ -146,9 +146,9 @@ fn joins_preserve_contacts_and_select_all_exposed_arcs() {
     for (path, expected) in cases {
         let prev = Section::try_new::<IntegerMath>(&path[0], &path[1]).unwrap();
         let next = Section::try_new::<IntegerMath>(&path[1], &path[2]).unwrap();
-        let mut arc = ArcBuilder::new(IntVariableStrokeStyle::default().arc);
+        let arc = IntegerArc::new(IntVariableStrokeStyle::default().arc);
         let mut segments = Vec::new();
-        assert_eq!(output(&mut arc, &mut segments).add_join(&prev, &next), expected);
+        assert_eq!(output(&arc, &mut segments).add_join(&prev, &next), expected);
         for p in [prev.b_left, prev.b_right, next.a_left, next.a_right] {
             assert!(
                 segments.iter().any(|s| s.x_segment.a == p || s.x_segment.b == p),
@@ -169,9 +169,9 @@ fn coarse_arc_preserves_exact_contacts_and_full_major_arc() {
     let center = IntPoint::new(0, 0);
     let from = IntPoint::new(10000, 0);
     let to = IntPoint::new(9950, 998);
-    let mut arc = ArcBuilder::default();
+    let arc = IntegerArc::new(ArcOptions::default());
     let mut segments = Vec::new();
-    assert!(output(&mut arc, &mut segments).add_arc_ccw(
+    assert!(output(&arc, &mut segments).add_arc_ccw(
         &center,
         &from,
         &to,
@@ -183,7 +183,7 @@ fn coarse_arc_preserves_exact_contacts_and_full_major_arc() {
     let edge = segments[0].x_segment;
     assert!((edge.a == from && edge.b == to) || (edge.b == from && edge.a == to));
     segments.clear();
-    assert!(output(&mut arc, &mut segments).add_arc_ccw(
+    assert!(output(&arc, &mut segments).add_arc_ccw(
         &center,
         &from,
         &from,
@@ -230,7 +230,7 @@ fn duplicates_and_small_widths_never_emit_zero_length_edges() {
                 vertex(10, 0, 2 * width),
                 vertex(end.0, end.1, width),
             ];
-            let mut builder = VariableStrokeBuilder::<i32>::new(IntVariableStrokeStyle::default());
+            let builder = VariableStrokeBuilder::<i32>::new(IntVariableStrokeStyle::default());
             let mut segments = Vec::new();
             builder.build(
                 path,
@@ -279,8 +279,8 @@ fn streaming_matches_original_partitioned_segments() {
     use rand::{RngExt, SeedableRng, rngs::StdRng};
     let mut rng = StdRng::seed_from_u64(0x7365_6374_696f_6e73);
     let style = IntVariableStrokeStyle::default();
-    let mut builder = VariableStrokeBuilder::<i32>::new(style);
-    let mut arc = ArcBuilder::new(style.arc);
+    let builder = VariableStrokeBuilder::<i32>::new(style);
+    let arc = IntegerArc::new(style.arc);
     let mut actual = Vec::new();
     let mut expected = Vec::new();
     for _ in 0..2048 {
@@ -309,7 +309,7 @@ fn streaming_matches_original_partitioned_segments() {
             0,
         );
         for part in VariableStrokeBuilder::find_subsegments(&path) {
-            VariableStrokeBuilder::add_subsegment(&part, &path, &mut output(&mut arc, &mut expected));
+            VariableStrokeBuilder::add_subsegment(&part, &path, &mut output(&arc, &mut expected));
         }
         let signature =
             |s: &Segment<ShapeCountBoolean, i32>| (s.x_segment.a, s.x_segment.b, s.count.subj, s.count.clip);

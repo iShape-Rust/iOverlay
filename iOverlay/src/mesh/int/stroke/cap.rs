@@ -24,7 +24,7 @@ impl<I: IntNumber, M: MeshMath<I>> Cap<I, M> {
         }
     }
     pub(super) fn add(
-        &mut self,
+        &self,
         center: IntPoint<I>,
         from: IntPoint<I>,
         to: IntPoint<I>,
@@ -41,12 +41,12 @@ impl<I: IntNumber, M: MeshMath<I>> Cap<I, M> {
             Self::Round(arc) => {
                 let a = M::normalize(from - center).expect("positive radius");
                 let b = M::normalize(to - center).expect("positive radius");
-                for &dir in arc.build(a, b, ArcDirection::Counterclockwise) {
+                arc.for_each(a, b, ArcDirection::Counterclockwise, |dir| {
                     let offset = M::scale(dir, radius);
                     let next = point(center, offset.x, offset.y);
                     segments.push_non_degenerate(previous, next);
                     previous = next;
-                }
+                });
             }
             Self::Square => {
                 let v = M::scale(outward, radius);
