@@ -1,11 +1,12 @@
 use crate::core::integer::OverlayInt;
-use crate::core::{fill_rule::FillRule, overlay_rule::OverlayRule};
+use crate::core::{fill_rule::FillRule, overlay::Overlay, overlay_rule::OverlayRule};
 use crate::float::overlay::OverlayOptions;
 use crate::float::scale::FixedScaleOverlayError;
 use crate::mesh::float::style::angle_from_radians;
 use crate::mesh::float::variable_stroke::resource::VariableStrokeSource;
 use crate::mesh::float::variable_stroke::style::VariableStrokeStyle;
-use crate::mesh::int::variable_stroke::build::build_variable_overlay_iter;
+#[cfg(feature = "variable_stroke_debug")]
+use crate::mesh::int::variable_stroke::debug::IntVariableStrokeDebugEdge;
 use crate::mesh::int::variable_stroke::{IntStrokeVertex, IntVariableStrokeStyle};
 use alloc::vec;
 use i_float::adapter::FloatPointAdapter;
@@ -318,6 +319,24 @@ where
         })
     }
 
+    fn build_overlay<S: VariableStrokeSource<P> + ?Sized>(
+        &self,
+        source: &S,
+        options: OverlayOptions<P::Scalar, I>,
+        #[cfg(feature = "variable_stroke_debug")] edges: Option<
+            &mut alloc::vec::Vec<IntVariableStrokeDebugEdge<I>>,
+        >,
+    ) -> Overlay<I> {
+        let mut overlay = Overlay::new_custom(0, options.int_with_adapter(&self.adapter), Default::default());
+        overlay.build_variable_stroke_iter(
+            self.int_paths(source),
+            self.int_style(),
+            #[cfg(feature = "variable_stroke_debug")]
+            edges,
+        );
+        overlay
+    }
+
     fn build<S: VariableStrokeSource<P> + ?Sized>(
         self,
         source: &S,
@@ -327,14 +346,13 @@ where
             return vec![];
         }
 
-        let shapes = build_variable_overlay_iter(
-            self.int_paths(source),
-            self.int_style(),
-            options.int_with_adapter(&self.adapter),
+        let mut overlay = self.build_overlay(
+            source,
+            options,
             #[cfg(feature = "variable_stroke_debug")]
             None,
-        )
-        .overlay(OverlayRule::Subject, FillRule::Positive);
+        );
+        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
         let mut float = shapes.to_float(&self.adapter);
 
         if options.clean_result {
@@ -359,14 +377,13 @@ where
         }
 
         let mut int_output = FlatContoursBuffer::<I>::with_capacity(0);
-        build_variable_overlay_iter(
-            self.int_paths(source),
-            self.int_style(),
-            options.int_with_adapter(&self.adapter),
+        let mut overlay = self.build_overlay(
+            source,
+            options,
             #[cfg(feature = "variable_stroke_debug")]
             None,
-        )
-        .overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
+        );
+        overlay.overlay_into(OverlayRule::Subject, FillRule::Positive, &mut int_output);
 
         let iter = int_output
             .points
@@ -396,13 +413,8 @@ where
         }
 
         let mut edges = alloc::vec::Vec::new();
-        let shapes = build_variable_overlay_iter(
-            self.int_paths(source),
-            self.int_style(),
-            options.int_with_adapter(&self.adapter),
-            Some(&mut edges),
-        )
-        .overlay(OverlayRule::Subject, FillRule::Positive);
+        let mut overlay = self.build_overlay(source, options, Some(&mut edges));
+        let shapes = overlay.overlay(OverlayRule::Subject, FillRule::Positive);
         let edges = edges
             .into_iter()
             .map(

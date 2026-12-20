@@ -159,6 +159,55 @@ fn overlay_stroke_into_reuses_output_and_clears_empty_results() {
 }
 
 #[test]
+fn overlay_variable_stroke_replaces_geometry_and_keeps_settings() {
+    let square = [
+        IntPoint::new(0, 0),
+        IntPoint::new(8192, 0),
+        IntPoint::new(8192, 8192),
+        IntPoint::new(0, 8192),
+    ];
+    let path = [
+        IntStrokeVertex::new(IntPoint::new(0, -4096), 1024),
+        IntStrokeVertex::new(IntPoint::new(8192, -4096), 2048),
+    ];
+    let style = IntVariableStrokeStyle::new();
+    let mut overlay = Overlay::<i32>::from_subj(&square);
+    overlay.solver = Solver::LIST;
+    overlay.options.min_output_area = 1_000_000;
+
+    let shapes = overlay.variable_stroke(&path, style);
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes, path.variable_stroke(style).unwrap());
+    let small = &path[..1];
+    assert_eq!(small.variable_stroke(style).unwrap().len(), 1);
+    assert!(overlay.variable_stroke(small, style).is_empty());
+    assert_eq!(overlay.options.min_output_area, 1_000_000);
+    assert_eq!(overlay.solver.strategy, Solver::LIST.strategy);
+}
+
+#[test]
+fn overlay_variable_stroke_into_reuses_output_and_clears_empty_results() {
+    let path = [
+        IntStrokeVertex::new(IntPoint::new(0, 0), 1024),
+        IntStrokeVertex::new(IntPoint::new(8192, 0), 2048),
+    ];
+    let style = IntVariableStrokeStyle::new();
+    let mut overlay = Overlay::new(0);
+    let mut output = FlatContoursBuffer::default();
+    let mut expected = FlatContoursBuffer::default();
+    expected.set_with_shapes(&path.variable_stroke(style).unwrap());
+    overlay.variable_stroke_into(&path, style, &mut output);
+    assert_eq!(output, expected);
+    let capacity = output.points.capacity();
+
+    overlay.variable_stroke_into(&path[..0], style, &mut output);
+    assert!(output.points.is_empty() && output.ranges.is_empty());
+    assert_eq!(output.points.capacity(), capacity);
+    overlay.variable_stroke_into(&path, style, &mut output);
+    assert_eq!(output, expected);
+}
+
+#[test]
 fn flat_stroke_outputs_replace_previous_geometry() {
     let path = [IntPoint::new(0, 0), IntPoint::new(8192, 0)];
     let style = IntStrokeStyle::new(2048);
