@@ -42,7 +42,7 @@ impl<I: OverlayInt> Overlay<I> {
         style: IntVariableStrokeStyle,
         #[cfg(feature = "variable_stroke_debug")] mut edges: Option<&mut Vec<IntVariableStrokeDebugEdge<I>>>,
     ) {
-        let mut builder = VariableStrokeBuilder::<I, M>::new(style);
+        let builder = VariableStrokeBuilder::<I, M>::new(style);
         #[cfg(feature = "variable_stroke_debug")]
         let paths = paths.into_iter().enumerate();
         #[cfg(not(feature = "variable_stroke_debug"))]

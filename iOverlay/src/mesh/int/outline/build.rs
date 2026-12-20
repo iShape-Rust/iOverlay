@@ -36,11 +36,11 @@ impl<I: OverlayInt> Overlay<I> {
         style: &IntOutlineStyle<I>,
         contours: &mut FlatContoursBuffer<I>,
     ) {
-        let mut outer_builder = OutlineBuilder::new(
+        let outer_builder = OutlineBuilder::new(
             style.outer_offset,
             Join::<I, M>::new(style.join, style.miter_min_turn),
         );
-        let mut inner_builder = OutlineBuilder::new(
+        let inner_builder = OutlineBuilder::new(
             style.inner_offset,
             Join::<I, M>::new(style.join, style.miter_min_turn),
         );
@@ -57,16 +57,12 @@ impl<I: OverlayInt> Overlay<I> {
             }
             let (builder, direction, fill) = if area > I::Wide::ZERO {
                 (
-                    &mut outer_builder,
+                    &outer_builder,
                     ContourDirection::CounterClockwise,
                     FillRule::Positive,
                 )
             } else {
-                (
-                    &mut inner_builder,
-                    ContourDirection::Clockwise,
-                    FillRule::Negative,
-                )
+                (&inner_builder, ContourDirection::Clockwise, FillRule::Negative)
             };
             self.clear();
             builder.build(path, &mut self.segments);

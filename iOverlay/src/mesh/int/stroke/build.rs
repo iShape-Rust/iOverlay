@@ -32,7 +32,7 @@ impl<I: OverlayInt> Overlay<I> {
         style: &IntStrokeStyle<I>,
         closed: bool,
     ) {
-        let mut builder = StrokeBuilder::<I, M>::new(style);
+        let builder = StrokeBuilder::<I, M>::new(style);
         #[cfg(debug_assertions)]
         let padding = stroke_padding_with_math::<I, M>(style);
         for path in paths {

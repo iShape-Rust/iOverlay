@@ -48,7 +48,7 @@ fn check_contract<I: IntNumber, A: ArcMath<UnitIntVector<I>>>() {
                 rotation_precision,
             };
             let max_gap = options.clamped().max_step.bits() as f64 * TAU / 4294967296.0;
-            let mut arc = A::new(options);
+            let arc = A::new(options);
             for &from in &rays {
                 for &to in &rays {
                     for direction in [ArcDirection::Clockwise, ArcDirection::Counterclockwise] {
@@ -61,18 +61,13 @@ fn check_contract<I: IntNumber, A: ArcMath<UnitIntVector<I>>>() {
                             if delta < 0.0 { delta + TAU } else { delta }
                         };
                         let total = progress(to);
-                        let output = arc.build(from, to, direction);
-                        if total == 0.0 {
-                            assert!(output.is_empty());
-                            continue;
-                        }
                         let mut previous = 0.0;
-                        for &ray in output {
+                        arc.for_each(from, to, direction, |ray| {
                             let current = progress(ray);
                             assert!(current > previous && current < total);
                             assert!(current - previous <= max_gap + 1e-12);
                             previous = current;
-                        }
+                        });
                         assert!(total - previous <= max_gap + 1e-12);
                     }
                 }
@@ -80,10 +75,15 @@ fn check_contract<I: IntNumber, A: ArcMath<UnitIntVector<I>>>() {
 
             let from = unit::<I>(1, 0);
             let direction = ArcDirection::Counterclockwise;
-            assert!(!arc.build(from, unit(-1, 0), direction).is_empty());
-            assert!(arc.build(from, from, direction).is_empty());
-            assert!(!arc.build(from, unit(-1, 0), direction).is_empty());
-            assert!(arc.build(from, unit(10000, 1), direction).is_empty());
+            let is_empty = |to| {
+                let mut empty = true;
+                arc.for_each(from, to, direction, |_| empty = false);
+                empty
+            };
+            assert!(!is_empty(unit(-1, 0)));
+            assert!(is_empty(from));
+            assert!(!is_empty(unit(-1, 0)));
+            assert!(is_empty(unit(10000, 1)));
         }
     }
 }

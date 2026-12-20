@@ -55,7 +55,7 @@ impl<I: IntNumber, M: MeshMath<I>> StrokeBuilder<I, M> {
     }
 
     pub(super) fn build(
-        &mut self,
+        &self,
         path: impl IntoIterator<Item = IntPoint<I>>,
         closed: bool,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,
@@ -90,7 +90,7 @@ impl<I: IntNumber, M: MeshMath<I>> StrokeBuilder<I, M> {
     }
 
     fn add_caps(
-        &mut self,
+        &self,
         first: Section<I>,
         last: Section<I>,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,
@@ -145,7 +145,7 @@ mod tests {
                         .start_cap(cap.clone())
                         .end_cap(cap.clone())
                         .line_join(join);
-                    let mut builder = StrokeBuilder::<i32>::new(&style);
+                    let builder = StrokeBuilder::<i32>::new(&style);
                     for closed in [false, true] {
                         for end in [IntPoint::new(10, 10), IntPoint::new(0, 0), IntPoint::new(20, 1)] {
                             let path = [

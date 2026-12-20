@@ -1,6 +1,6 @@
 use super::{ArcDirection, ArcMath, ArcOptions};
-use alloc::vec::Vec;
 use core::f64::consts::TAU;
+use core::marker::PhantomData;
 use i_float::float::number::FloatNumber;
 #[cfg(test)]
 use i_float::int::angle::Angle;
@@ -24,7 +24,7 @@ impl FloatUnitVector {
     }
 }
 
-/// Cached f64 rotations with reusable storage. Endpoints remain the original
+/// Cached f64 rotations. Endpoints remain the original
 /// integer contact points in the caller, never reconstructed from these rays.
 /// Direction lengths are approximate and may drift slightly above one.
 pub(crate) struct FloatArc<I: IntNumber> {
@@ -32,7 +32,7 @@ pub(crate) struct FloatArc<I: IntNumber> {
     angle_error: f64,
     sin: f64,
     cos: f64,
-    directions: Vec<UnitIntVector<I>>,
+    marker: PhantomData<I>,
 }
 
 impl<I: IntNumber> FloatArc<I> {
@@ -56,17 +56,17 @@ impl<I: IntNumber> ArcMath<UnitIntVector<I>> for FloatArc<I> {
             angle_error,
             sin,
             cos,
-            directions: Vec::new(),
+            marker: PhantomData,
         }
     }
 
-    fn build(
-        &mut self,
+    fn for_each(
+        &self,
         from: UnitIntVector<I>,
         to: UnitIntVector<I>,
         direction: ArcDirection,
-    ) -> &[UnitIntVector<I>] {
-        self.directions.clear();
+        mut emit: impl FnMut(UnitIntVector<I>),
+    ) {
         let a = crate::mesh::int::math::vector(from);
         let b = crate::mesh::int::math::vector(to);
         let cross = a.cross_product(b).to_f64();
@@ -81,7 +81,7 @@ impl<I: IntNumber> ArcMath<UnitIntVector<I>> for FloatArc<I> {
         // Conservatively skip short arcs without atan2. Account for unit-vector
         // normalization error when comparing the dot product with cos(step).
         if cross >= 0.0 && dot / (scale * scale) >= self.cos + 8.0 * f64::EPSILON {
-            return &self.directions;
+            return;
         }
         let mut sweep = FloatNumber::atan2(cross, dot);
         if sweep < 0.0 {
@@ -90,7 +90,6 @@ impl<I: IntNumber> ArcMath<UnitIntVector<I>> for FloatArc<I> {
         // The quotient is nonnegative, so truncation is equivalent to floor.
         let count = ((sweep - self.angle_error).max(0.0) / self.step) as usize;
         debug_assert!(count <= Self::MAX_ROTATIONS);
-        self.directions.reserve(count);
         let sin = sign * self.sin;
         let mut current = from;
         for _ in 0..count {
@@ -100,10 +99,8 @@ impl<I: IntNumber> ArcMath<UnitIntVector<I>> for FloatArc<I> {
             };
             // Keep f64 rotation state between steps; quantization does not
             // accumulate. Small length drift from float rounding is accepted.
-            self.directions
-                .push(UnitIntVector::from_float_unchecked(current.x, current.y));
+            emit(UnitIntVector::from_float_unchecked(current.x, current.y));
         }
-        &self.directions
     }
 }
 
@@ -133,7 +130,7 @@ mod tests {
         };
         for bits in [ArcOptions::MIN_STEP.bits(), 1 << 26, ArcOptions::MAX_STEP.bits()] {
             let max_step = bits as f64 * TAU / 4294967296.0;
-            let mut arc = FloatArc::<I>::new(ArcOptions {
+            let arc = FloatArc::<I>::new(ArcOptions {
                 max_step: Angle::from_bits(bits),
                 rotation_precision: 5,
             });
@@ -157,7 +154,7 @@ mod tests {
                         let to = unit(start + sign * extent);
                         let total = sweep(from, to, sign);
                         let mut previous = 0.0;
-                        for &point in arc.build(from, to, direction) {
+                        arc.for_each(from, to, direction, |point| {
                             let x = point.x().to_f64() / scale.to_f64();
                             let y = point.y().to_f64() / scale.to_f64();
                             let norm = FloatNumber::sqrt(x * x + y * y);
@@ -171,36 +168,24 @@ mod tests {
                             );
                             assert!(progress - previous <= max_step + 1e-12);
                             previous = progress;
-                        }
+                        });
                         assert!(total - previous <= max_step + 1e-12);
                     }
                 }
-            }
-            arc.build(unit(0.0), unit(3.0), ArcDirection::Clockwise);
-            let capacity = arc.directions.capacity();
-            let ptr = arc.directions.as_ptr();
-            for _ in 0..3 {
-                assert!(
-                    arc.build(unit(0.0), unit(0.0), ArcDirection::Clockwise)
-                        .is_empty()
-                );
-                arc.build(unit(0.0), unit(3.0), ArcDirection::Clockwise);
-                assert_eq!(arc.directions.capacity(), capacity);
-                assert_eq!(arc.directions.as_ptr(), ptr);
             }
         }
     }
 
     #[test]
-    fn arc_bounds_and_reuse_i16() {
+    fn arc_bounds_i16() {
         check_arcs::<i16>();
     }
     #[test]
-    fn arc_bounds_and_reuse_i32() {
+    fn arc_bounds_i32() {
         check_arcs::<i32>();
     }
     #[test]
-    fn arc_bounds_and_reuse_i64() {
+    fn arc_bounds_i64() {
         check_arcs::<i64>();
     }
 }

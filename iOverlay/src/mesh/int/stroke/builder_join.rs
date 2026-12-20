@@ -7,7 +7,7 @@ use i_float::int::number::{int::IntNumber, wide_int::WideIntNumber};
 
 pub(super) trait JoinBuilder<I: IntNumber> {
     fn add_join(
-        &mut self,
+        &self,
         a: Section<I>,
         b: Section<I>,
         radius: I,
@@ -17,7 +17,7 @@ pub(super) trait JoinBuilder<I: IntNumber> {
 
 impl<I: IntNumber, M: MeshMath<I>> JoinBuilder<I> for Join<I, M> {
     fn add_join(
-        &mut self,
+        &self,
         a: Section<I>,
         b: Section<I>,
         radius: I,

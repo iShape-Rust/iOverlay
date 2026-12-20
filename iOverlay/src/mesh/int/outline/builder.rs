@@ -20,7 +20,7 @@ impl<I: IntNumber, M: MeshMath<I>> OutlineBuilder<I, M> {
         Self { offset, join_builder }
     }
 
-    pub(super) fn build<Path>(&mut self, path: Path, segments: &mut Vec<Segment<ShapeCountBoolean, I>>)
+    pub(super) fn build<Path>(&self, path: Path, segments: &mut Vec<Segment<ShapeCountBoolean, I>>)
     where
         Path: Iterator<Item = IntPoint<I>>,
     {
@@ -44,7 +44,7 @@ impl<I: IntNumber, M: MeshMath<I>> OutlineBuilder<I, M> {
 
     #[inline]
     fn feed_join(
-        &mut self,
+        &self,
         previous: &OffsetSection<I>,
         next: &OffsetSection<I>,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,

@@ -36,12 +36,63 @@ use i_float::int::unit_vector::UnitIntVector;
 /// let offset = directions[0].scale(1024);
 /// assert!(offset.x > 0 && offset.y > 0);
 /// ```
-pub struct IntegerArc<I: IntNumber = i32> {
+pub struct ArcBuilder<I: IntNumber = i32> {
+    arc: IntegerArc<I>,
+    directions: Vec<UnitIntVector<I>>,
+}
+
+impl<I: IntNumber> ArcBuilder<I> {
+    /// Prepares both traversal directions. The result buffer starts empty.
+    pub fn new(options: ArcOptions) -> Self {
+        Self {
+            arc: IntegerArc::new(options),
+            directions: Vec::new(),
+        }
+    }
+
+    /// Returns the effective settings, after clamping to the supported range.
+    pub fn options(&self) -> ArcOptions {
+        self.arc.options
+    }
+
+    /// Clears the previous result, retaining its capacity, and returns the
+    /// intermediate directions. Settings and cached matrices remain reusable.
+    pub fn build(
+        &mut self,
+        from: UnitIntVector<I>,
+        to: UnitIntVector<I>,
+        direction: ArcDirection,
+    ) -> &[UnitIntVector<I>] {
+        self.directions.clear();
+        if let Some(steps) = self.arc.steps(from, to, direction) {
+            if I::BITS != 16 {
+                self.directions.reserve(steps.count);
+            }
+            steps.for_each(|dir| self.directions.push(dir));
+        }
+        &self.directions
+    }
+}
+
+impl<I: IntNumber> Default for ArcBuilder<I> {
+    fn default() -> Self {
+        Self::new(ArcOptions::default())
+    }
+}
+
+pub(crate) struct IntegerArc<I: IntNumber> {
     options: ArcOptions,
     short_arc_dot: I::Wide,
     clockwise: ArcRotation<I>,
     counterclockwise: ArcRotation<I>,
-    directions: Vec<UnitIntVector<I>>,
+}
+
+struct ArcSteps<'a, I: IntNumber> {
+    matrix: &'a Rotation<I>,
+    from: UnitIntVector<I>,
+    to: UnitIntVector<I>,
+    direction: ArcDirection,
+    count: usize,
 }
 
 struct ArcRotation<I: IntNumber> {
@@ -49,14 +100,8 @@ struct ArcRotation<I: IntNumber> {
     upper_step: u64,
 }
 
-impl<I: IntNumber> IntegerArc<I> {
-    const MAX_ROTATIONS: u64 = 1536;
-    // i32/i64: two metadata units plus component rounding at length >= 0.99.
-    // i16: metadata plus component rounding, even after contraction to 0.68.
-    const STEP_ERROR: u64 = if I::BITS == 16 { 1 << 18 } else { 4 };
-
-    /// Prepares both traversal directions. The result buffer starts empty.
-    pub fn new(options: ArcOptions) -> Self {
+impl<I: IntNumber> ArcMath<UnitIntVector<I>> for IntegerArc<I> {
+    fn new(options: ArcOptions) -> Self {
         let options = options.clamped();
         // Counting by the upper step prevents endpoint overshoot. Budget the
         // accumulated difference from the lower step in the final gap too.
@@ -94,28 +139,38 @@ impl<I: IntNumber> IntegerArc<I> {
             short_arc_dot,
             clockwise: prepare(requested.wrapping_neg()),
             counterclockwise: prepare(requested),
-            directions: Vec::new(),
         }
     }
 
-    /// Returns the effective settings, after clamping to the supported range.
-    pub fn options(&self) -> ArcOptions {
-        self.options
-    }
-
-    /// Clears the previous result, retaining its capacity, and returns the
-    /// intermediate directions. Settings and cached matrices remain reusable.
-    pub fn build(
-        &mut self,
+    fn for_each(
+        &self,
         from: UnitIntVector<I>,
         to: UnitIntVector<I>,
         direction: ArcDirection,
-    ) -> &[UnitIntVector<I>] {
-        self.directions.clear();
+        emit: impl FnMut(UnitIntVector<I>),
+    ) {
+        if let Some(steps) = self.steps(from, to, direction) {
+            steps.for_each(emit);
+        }
+    }
+}
+
+impl<I: IntNumber> IntegerArc<I> {
+    const MAX_ROTATIONS: u64 = 1536;
+    // i32/i64: two metadata units plus component rounding at length >= 0.99.
+    // i16: metadata plus component rounding, even after contraction to 0.68.
+    const STEP_ERROR: u64 = if I::BITS == 16 { 1 << 18 } else { 4 };
+
+    fn steps(
+        &self,
+        from: UnitIntVector<I>,
+        to: UnitIntVector<I>,
+        direction: ArcDirection,
+    ) -> Option<ArcSteps<'_, I>> {
         // Most shallow joins need no intermediate points. Avoid vectoring for
         // those arcs, while distinguishing the directed minor and major arcs.
         if cross(from, to, direction) >= I::Wide::ZERO && dot(from, to) >= self.short_arc_dot {
-            return &self.directions;
+            return None;
         }
         let (sweep, rotation) = match direction {
             ArcDirection::Clockwise => (Angle::between(to, from), &self.clockwise),
@@ -124,61 +179,53 @@ impl<I: IntNumber> IntegerArc<I> {
         if sweep.bits() == 0
             || sweep.bits() as u64 + Angle::MAX_ERROR as u64 <= self.options.max_step.bits() as u64
         {
-            return &self.directions;
+            return None;
         }
 
-        if I::BITS == 16 {
-            // Low precision storage accumulates too much error for a fixed
-            // count. Stop just before the next rotated direction reaches the
-            // endpoint. Each step is <90 degrees, so cross/dot suffice.
-            let mut current = from;
-            for _ in 0..Self::MAX_ROTATIONS {
-                let next = rotation.matrix.apply(current);
-                let near_end =
-                    cross(current, to, direction) >= I::Wide::ZERO && dot(current, to) >= I::Wide::ZERO;
-                if cross(current, next, direction) <= I::Wide::ZERO
-                    || (near_end && cross(next, to, direction) <= I::Wide::ZERO)
-                {
-                    return &self.directions;
-                }
-                self.directions.push(next);
-                current = next;
-            }
-            debug_assert!(false, "freshly normalized directions must reach the arc endpoint");
+        let count = if I::BITS == 16 {
+            Self::MAX_ROTATIONS
         } else {
             // Strictly below the lower bound on the sweep: both input endpoints
             // are excluded even when the arc is an exact multiple of the step.
             let lower = sweep.bits().saturating_sub(Angle::MAX_ERROR) as u64;
             let count = lower.saturating_sub(1) / rotation.upper_step;
             debug_assert!(count < Self::MAX_ROTATIONS);
-            self.directions.reserve(count as usize);
-            let mut current = from;
-            for _ in 0..count {
-                current = rotation.matrix.apply(current);
-                self.directions.push(current);
+            count
+        };
+        Some(ArcSteps {
+            matrix: &rotation.matrix,
+            from,
+            to,
+            direction,
+            count: count as usize,
+        })
+    }
+}
+
+impl<I: IntNumber> ArcSteps<'_, I> {
+    fn for_each(self, mut emit: impl FnMut(UnitIntVector<I>)) {
+        let mut current = self.from;
+        for _ in 0..self.count {
+            let next = self.matrix.apply(current);
+            if I::BITS == 16 {
+                // Low precision storage accumulates too much error for a fixed
+                // count. Stop just before the next rotated direction reaches the
+                // endpoint. Each step is <90 degrees, so cross/dot suffice.
+                let near_end = cross(current, self.to, self.direction) >= I::Wide::ZERO
+                    && dot(current, self.to) >= I::Wide::ZERO;
+                if cross(current, next, self.direction) <= I::Wide::ZERO
+                    || (near_end && cross(next, self.to, self.direction) <= I::Wide::ZERO)
+                {
+                    return;
+                }
             }
+            emit(next);
+            current = next;
         }
-        &self.directions
-    }
-}
-
-impl<I: IntNumber> Default for IntegerArc<I> {
-    fn default() -> Self {
-        Self::new(ArcOptions::default())
-    }
-}
-
-impl<I: IntNumber> ArcMath<UnitIntVector<I>> for IntegerArc<I> {
-    fn new(options: ArcOptions) -> Self {
-        IntegerArc::new(options)
-    }
-    fn build(
-        &mut self,
-        from: UnitIntVector<I>,
-        to: UnitIntVector<I>,
-        direction: ArcDirection,
-    ) -> &[UnitIntVector<I>] {
-        IntegerArc::build(self, from, to, direction)
+        debug_assert!(
+            I::BITS != 16,
+            "freshly normalized directions must reach the arc endpoint"
+        );
     }
 }
 
@@ -196,30 +243,30 @@ fn dot<I: IntNumber>(a: UnitIntVector<I>, b: UnitIntVector<I>) -> I::Wide {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArcDirection, ArcOptions, IntegerArc};
+    use super::{ArcBuilder, ArcDirection, ArcOptions};
     use i_float::int::vector::IntVector;
 
     #[test]
     fn repeated_builds_reuse_buffer_and_rotations() {
         let from = IntVector::<i32>::new(1, 0).fast_normalize().unwrap();
         let to = IntVector::<i32>::new(0, -1).fast_normalize().unwrap();
-        let mut builder = IntegerArc::new(ArcOptions {
+        let mut builder = ArcBuilder::new(ArcOptions {
             max_step: ArcOptions::MIN_STEP,
             ..ArcOptions::default()
         });
         builder.build(from, to, ArcDirection::Counterclockwise);
         let output_ptr = builder.directions.as_ptr();
         let output_capacity = builder.directions.capacity();
-        let cw = builder.clockwise.matrix.apply(from);
-        let ccw = builder.counterclockwise.matrix.apply(from);
+        let cw = builder.arc.clockwise.matrix.apply(from);
+        let ccw = builder.arc.counterclockwise.matrix.apply(from);
         assert!(output_capacity > 0);
         for _ in 0..3 {
             assert!(builder.build(from, from, ArcDirection::Clockwise).is_empty());
             builder.build(from, to, ArcDirection::Counterclockwise);
             assert_eq!(builder.directions.as_ptr(), output_ptr);
             assert_eq!(builder.directions.capacity(), output_capacity);
-            assert_eq!(builder.clockwise.matrix.apply(from), cw);
-            assert_eq!(builder.counterclockwise.matrix.apply(from), ccw);
+            assert_eq!(builder.arc.clockwise.matrix.apply(from), cw);
+            assert_eq!(builder.arc.counterclockwise.matrix.apply(from), ccw);
         }
     }
 }

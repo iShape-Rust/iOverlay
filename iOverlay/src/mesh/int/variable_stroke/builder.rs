@@ -23,7 +23,7 @@ impl<I: IntNumber, M: VariableStrokeMath<I>> VariableStrokeBuilder<I, M> {
     }
 
     pub(super) fn build(
-        &mut self,
+        &self,
         path: impl IntoIterator<Item = IntStrokeVertex<I>>,
         segments: &mut Vec<Segment<ShapeCountBoolean, I>>,
         #[cfg(feature = "variable_stroke_debug")] debug_edges: Option<
@@ -32,7 +32,7 @@ impl<I: IntNumber, M: VariableStrokeMath<I>> VariableStrokeBuilder<I, M> {
         #[cfg(feature = "variable_stroke_debug")] path_index: usize,
     ) {
         let mut output = SegmentBuilder::<I, M> {
-            arc: &mut self.arc,
+            arc: &self.arc,
             segments,
             #[cfg(feature = "variable_stroke_debug")]
             debug_edges,
