@@ -19,6 +19,7 @@ impl<I: OverlayInt> Overlay<I> {
             solver: Default::default(),
             options: Default::default(),
             boolean_buffer: None,
+            sort_buffer: None,
             segments,
             split_solver: SplitSolver::new(),
             graph_builder: GraphBuilder::<ShapeCountBoolean, OverlayNode, I>::new(),

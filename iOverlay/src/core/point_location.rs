@@ -106,6 +106,7 @@ where
 
     let mut result = vec![false; points.len()];
     let mut contour_result = vec![false; points.len()];
+    let mut sort_buffer = Vec::new();
 
     for contour in contours {
         let mut segments = Vec::with_capacity(contour.len());
@@ -113,7 +114,7 @@ where
         if segments.is_empty() {
             continue;
         }
-        segments.sort_by_ab(false);
+        segments.sort_by_ab(false, &mut sort_buffer);
         contour_result.fill(false);
 
         if segments.len() < MAX_LIST_EDGE_COUNT {

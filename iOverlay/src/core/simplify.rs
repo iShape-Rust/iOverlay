@@ -109,14 +109,7 @@ where
         let mut boolean_buffer = self.boolean_buffer.take().unwrap_or_default();
 
         let result = self
-            .graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                OverlayRule::Subject,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+            .build_boolean_graph(fill_rule, OverlayRule::Subject)
             .extract_shapes(OverlayRule::Subject, &mut boolean_buffer);
 
         self.boolean_buffer = Some(boolean_buffer);
@@ -191,7 +184,7 @@ where
             }
         } else {
             self.add_source(flat_buffer, ShapeType::Subject);
-            self.split_solver.split_segments(&mut self.segments, &self.solver);
+            self.split_segments();
             if self.segments.is_empty() {
                 flat_buffer.clear_and_reserve(0, 0);
                 return;
@@ -200,14 +193,7 @@ where
 
         let mut boolean_buffer = self.boolean_buffer.take().unwrap_or_default();
 
-        self.graph_builder
-            .build_boolean_overlay(
-                fill_rule,
-                OverlayRule::Subject,
-                self.options,
-                &self.solver,
-                &self.segments,
-            )
+        self.build_boolean_graph(fill_rule, OverlayRule::Subject)
             .extract_contours_into(OverlayRule::Subject, &mut boolean_buffer, flat_buffer);
 
         self.boolean_buffer = Some(boolean_buffer);
@@ -220,7 +206,7 @@ where
             self.options.preserve_input_collinear,
         );
 
-        let split_modified = self.split_solver.split_segments(&mut self.segments, &self.solver);
+        let split_modified = self.split_segments();
 
         if split_modified || append_modified || self.segments.is_empty() {
             return false;

@@ -4,7 +4,7 @@ use crate::core::extract::BooleanExtractionBuffer;
 use crate::core::fill_rule::FillRule;
 use crate::core::graph::OverlayNode;
 use crate::core::integer::OverlayInt;
-use crate::core::overlay::{IntOverlayOptions, ShapeType};
+use crate::core::overlay::{IntOverlayOptions, ShapeType, SortBuffer};
 use crate::core::overlay_rule::OverlayRule;
 use crate::core::solver::Solver;
 use crate::segm::boolean::ShapeCountBoolean;
@@ -30,6 +30,7 @@ pub struct EdgeOverlay<I: OverlayInt, D: OverlayEdgeData> {
     pub solver: Solver,
     pub options: IntOverlayOptions<I::WideUInt>,
     pub boolean_buffer: Option<BooleanExtractionBuffer<I>>,
+    pub sort_buffer: Option<SortBuffer<I, ShapeCountBoolean, D>>,
     data_store: D::Store,
     segments: Vec<Segment<ShapeCountBoolean, I, D>>,
     split_solver: SplitSolver<I>,
@@ -46,6 +47,7 @@ where
             solver: Default::default(),
             options: IntOverlayOptions::keep_output_points(),
             boolean_buffer: None,
+            sort_buffer: None,
             data_store: Default::default(),
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
@@ -87,8 +89,13 @@ where
         overlay_rule: OverlayRule,
         fill_rule: FillRule,
     ) -> Vec<DataVectorEdge<I, D>> {
-        self.split_solver
-            .split_segments_with_store(&mut self.segments, &self.solver, &mut self.data_store);
+        let sort_buffer = self.sort_buffer.get_or_insert_default();
+        self.split_solver.split_segments_with_store(
+            &mut self.segments,
+            &self.solver,
+            &mut self.data_store,
+            sort_buffer,
+        );
         if self.segments.is_empty() {
             return Vec::new();
         }
@@ -100,6 +107,7 @@ where
                 self.options,
                 &self.solver,
                 &self.segments,
+                &mut sort_buffer.ends,
             )
             .extract_vectors_with_store(&mut self.data_store)
     }
@@ -109,8 +117,13 @@ where
         overlay_rule: OverlayRule,
         fill_rule: FillRule,
     ) -> Vec<DataVectorShape<I, D>> {
-        self.split_solver
-            .split_segments_with_store(&mut self.segments, &self.solver, &mut self.data_store);
+        let sort_buffer = self.sort_buffer.get_or_insert_default();
+        self.split_solver.split_segments_with_store(
+            &mut self.segments,
+            &self.solver,
+            &mut self.data_store,
+            sort_buffer,
+        );
         if self.segments.is_empty() {
             return Vec::new();
         }
@@ -125,6 +138,7 @@ where
                 self.options,
                 &self.solver,
                 &self.segments,
+                &mut sort_buffer.ends,
             )
             .extract_vector_shapes_with_store(overlay_rule, &mut buffer, &mut self.data_store);
 

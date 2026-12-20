@@ -1,3 +1,4 @@
+use super::buffer::SortBuffer;
 use crate::core::edge_data::OverlayEdgeData;
 use crate::core::integer::OverlayInt;
 use crate::core::solver::Solver;
@@ -17,12 +18,12 @@ where
         segments: &mut Vec<Segment<C, I, D>>,
         solver: &Solver,
         store: &mut D::Store,
+        sort_buffer: &mut SortBuffer<I, C, D>,
     ) -> bool {
         let mut need_to_fix = true;
 
         let mut snap_radius = snap_radius;
         let mut any_intersection = false;
-        let mut reusable_buffer = Vec::new();
 
         while need_to_fix && segments.len() > 1 {
             need_to_fix = false;
@@ -50,13 +51,13 @@ where
                 return any_intersection;
             }
             any_intersection = true;
-            self.apply(segments, &mut reusable_buffer, solver, store);
+            self.apply(segments, solver, store, sort_buffer);
 
             snap_radius.increment(solver.precision.progression);
 
             if need_to_fix && !solver.is_list_split(segments) {
                 // finish with tree solver if edges is become large
-                self.tree_split(snap_radius, segments, solver, store);
+                self.tree_split(snap_radius, segments, solver, store, sort_buffer);
                 return true;
             }
         }

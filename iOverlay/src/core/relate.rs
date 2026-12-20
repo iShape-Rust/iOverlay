@@ -1,7 +1,7 @@
 use crate::build::sweep::{FillHandler, SweepRunner};
 use crate::core::fill_rule::FillRule;
 use crate::core::integer::OverlayInt;
-use crate::core::overlay::ShapeType;
+use crate::core::overlay::{ShapeType, SortBuffer};
 use crate::core::predicate::{
     InteriorsIntersectHandler, IntersectsHandler, PointIntersectsHandler, TouchesHandler, WithinHandler,
 };
@@ -43,6 +43,7 @@ pub struct PredicateOverlay<I: OverlayInt> {
     pub solver: Solver,
     /// Fill rule for determining polygon interiors.
     pub fill_rule: FillRule,
+    pub sort_buffer: Option<SortBuffer<I>>,
     pub(crate) segments: Vec<Segment<ShapeCountBoolean, I>>,
     pub(crate) split_solver: SplitSolver<I>,
     sweep_runner: SweepRunner<ShapeCountBoolean, I>,
@@ -57,6 +58,7 @@ where
         Self {
             solver: Default::default(),
             fill_rule: FillRule::EvenOdd,
+            sort_buffer: None,
             segments: Vec::with_capacity(capacity),
             split_solver: SplitSolver::new(),
             sweep_runner: SweepRunner::new(),
@@ -118,7 +120,11 @@ where
         if self.segments.is_empty() {
             return T::default();
         }
-        self.split_solver.split_segments(&mut self.segments, &self.solver);
+        self.split_solver.split_segments(
+            &mut self.segments,
+            &self.solver,
+            self.sort_buffer.get_or_insert_default(),
+        );
         if self.segments.is_empty() {
             return T::default();
         }

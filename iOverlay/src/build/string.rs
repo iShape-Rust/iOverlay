@@ -2,6 +2,7 @@ use crate::build::builder::{GraphBuilder, InclusionFilterStrategy};
 use crate::build::sweep::FillStrategy;
 use crate::core::fill_rule::FillRule;
 use crate::core::solver::Solver;
+use crate::geom::end::End;
 use crate::segm::segment::{CLIP_BOTH, SUBJ_BOTH, Segment, SegmentFill};
 use crate::segm::string::ShapeCountString;
 use crate::string::clip::ClipRule;
@@ -21,10 +22,11 @@ where
         fill_rule: FillRule,
         solver: &Solver,
         segments: &[Segment<ShapeCountString, I>],
+        ends_buffer: &mut Vec<End<I>>,
     ) -> StringGraph<'_, I> {
         self.build_string_fills(fill_rule, solver, segments);
         self.build_links_all(segments);
-        self.string_graph(solver)
+        self.string_graph(solver, ends_buffer)
     }
 
     #[inline]
@@ -34,6 +36,7 @@ where
         clip_rule: ClipRule,
         solver: &Solver,
         segments: &[Segment<ShapeCountString, I>],
+        ends_buffer: &mut Vec<End<I>>,
     ) -> StringGraph<'_, I> {
         self.build_string_fills(fill_rule, solver, segments);
         match clip_rule {
@@ -54,7 +57,7 @@ where
                 boundary_included: false,
             } => self.build_links_by_filter::<ClipInsideBoundaryExcludedFilter>(segments),
         }
-        self.string_graph(solver)
+        self.string_graph(solver, ends_buffer)
     }
 
     #[inline]
@@ -73,8 +76,8 @@ where
     }
 
     #[inline]
-    fn string_graph(&mut self, solver: &Solver) -> StringGraph<'_, I> {
-        self.build_nodes_and_connect_links(solver);
+    fn string_graph(&mut self, solver: &Solver, ends_buffer: &mut Vec<End<I>>) -> StringGraph<'_, I> {
+        self.build_nodes_and_connect_links(solver, ends_buffer);
         StringGraph {
             nodes: &self.nodes,
             links: &mut self.links,
@@ -263,7 +266,7 @@ mod tests {
             FillRule::Negative,
         ] {
             let mut builder = GraphBuilder::new();
-            let graph = builder.build_string_all(fill_rule, &solver, &segments);
+            let graph = builder.build_string_all(fill_rule, &solver, &segments, &mut Vec::new());
 
             assert!(graph.nodes.is_empty());
             assert!(graph.links.is_empty());

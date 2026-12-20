@@ -1,3 +1,4 @@
+pub(crate) mod buffer;
 pub(crate) mod solver;
 
 mod cross_solver;
