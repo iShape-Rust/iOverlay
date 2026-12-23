@@ -1,6 +1,6 @@
 [package]
 name = "i_overlay"
-version = "9.4.0"
+version = "9.5.0"
 authors = ["Nail Sharipov <nailxsharipov@gmail.com>"]
 edition = "2024"
 rust-version = "1.88"
@@ -15,8 +15,8 @@ categories = ["algorithms", "graphics", "science::geo", "mathematics", "no-std"]
 i_tree = { version = "^0.20" }
 i_key_sort = { version = "^0.12" }
 
-i_float = { version = "^5.0.0"}
-i_shape = { version = "^5.0.0"}
+i_float = { version = "^5.1.0" }
+i_shape = { version = "^5.0.0" }
 
 #i_float = { path = "../../iFloat"}
 #i_shape = { path = "../../iShape"}
@@ -29,6 +29,7 @@ rayon = { optional = true, version = "^1.10" }
 default = []
 
 glam = ["i_float/glam"]
+godot = ["i_float/godot"]
 serde = ["i_float/serde", "i_shape/serde"]
 allow_multithreading = ["dep:rayon", "i_key_sort/allow_multithreading"]
 variable_stroke_debug = []
@@ -37,7 +38,7 @@ variable_stroke_debug = []
 serde = { version = "^1.0", features = ["derive"] }
 serde_json = "^1.0"
 rand = { version = "~0.10", features = ["alloc"] }
-i_float = { version = "^5.0.0", features = ["serde"] }
+i_float = { version = "^5.1.0", features = ["serde"] }
 i_shape = { version = "^5.0.0", features = ["serde"] }
 #i_float = { path = "../../iFloat", features = ["serde"] }
 #i_shape = { path = "../../iShape", features = ["serde"] }
