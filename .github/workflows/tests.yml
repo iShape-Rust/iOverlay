@@ -26,7 +26,7 @@ jobs:
           toolchain: 1.88.0
       - name: Run MSRV check
         working-directory: iOverlay
-        run: cargo check --all-features --all-targets
+        run: cargo check --all-targets --features glam,serde,allow_multithreading,variable_stroke_debug
 
   test:
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run tests
         working-directory: iOverlay
-        run: cargo test
+        run: cargo test --all-features
       - name: Install tarpaulin
         uses: taiki-e/install-action@v2
         with:
