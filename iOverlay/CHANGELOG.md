@@ -1,3 +1,9 @@
+## [9.5.0] - TBD
+
+### Added
+
+- Optional `godot` feature, which toggles `godot` support in `i_float`
+
 ## [9.4.0] - 2026-12-20
 
 ### Added
